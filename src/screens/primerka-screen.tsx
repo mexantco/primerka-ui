@@ -211,7 +211,8 @@ export function PrimerkaScreen() {
   const stagePager = stageOnOriginal ? origStrip : lookStrip;
   // Лента показывается всегда, когда есть хотя бы один лук — так новый лук
   // сразу виден в свёрнутой галерее, а не только при 2+ записях.
-  const stageSwipe = stageKeys.length >= 1 && stageW > 0;
+  // stageBox.w может быть 0 на первом рендере, но луки уже есть — показываем.
+  const stageSwipe = stageKeys.length >= 1;
 
   // Фото для удержания «Оригинал»: локальный превью (свежая загрузка) или серверный кадр.
   const holdOriginalUri =
@@ -606,12 +607,12 @@ export function PrimerkaScreen() {
             }}>
             <GestureDetector gesture={stageGesture}>
               <View style={{ flex: 1 }} collapsable={false}>
-                {stageImageUri && stageBox.w > 0 ? (
+                {stageImageUri && (stageBox.w > 0 || stageKeys.length >= 1) ? (
                   stageSwipe ? (
                     <LookStripRow
                       stripKeys={stagePager.stripKeys}
-                      width={stageBox.w}
-                      height={stageBox.h}
+                      width={stageBox.w || width}
+                      height={stageBox.h || 240}
                       drag={stagePager.drag}
                       uriForKey={(key) =>
                         key === '__original__'
@@ -622,7 +623,7 @@ export function PrimerkaScreen() {
                   ) : (
                     <Image
                       source={{ uri: resolveMediaUrl(stageImageUri) || stageImageUri }}
-                      style={{ width: stageBox.w, height: stageBox.h }}
+                      style={{ width: stageBox.w || width, height: stageBox.h || 240 }}
                       contentFit="contain"
                     />
                   )
@@ -895,19 +896,12 @@ const fsEase = Easing.bezier(0.2, 0.85, 0.22, 1);
 
 function lookUri(row?: LookCacheRow | null): string | null {
   if (!row) return null;
-  // Локальный файл уже скачан — используем его.
+  // Пробуем по порядку: локальный файл → серверный URL → base64.
   if (row.image_url) {
     const resolved = resolveMediaUrl(row.image_url);
-    if (resolved && (resolved.startsWith('file:') || resolved.startsWith('content:') || resolved.startsWith('data:'))) {
-      return resolved;
-    }
-    // Если это http-ссылка, но есть remote_url — возможно, локальная ещё не загрузилась.
-    // Падём через на remote_url ниже.
+    if (resolved) return resolved;
   }
-  // Явно сохранённый серверный адрес.
   if (row.remote_url) return row.remote_url;
-  // Fallback на image_url (вдруг это уже http).
-  if (row.image_url) return resolveMediaUrl(row.image_url);
   if (row.image_base64) return `data:image/jpeg;base64,${row.image_base64}`;
   return null;
 }
