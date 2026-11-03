@@ -27,10 +27,15 @@ import {
   LS_ORIGINAL_HASH,
   LS_PERSON_HASH,
   LS_PRODUCTS,
+  clearPersistedLooks,
   loadOriginalMap,
+  loadPersistedLooks,
   readLegacyBrowserSession,
   saveOriginalMap,
+  savePersistedLooks,
+  type PersistedLookRow,
 } from '@/lib/storage';
+import { cacheLookImage, deleteCachedLook, deleteCachedPerson, getCachedLookUri } from '@/lib/look-media';
 import type { LookCacheRow, Product, ProductCard } from '@/lib/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
@@ -44,6 +49,24 @@ let tryonGen = 0;
 
 function lookHasImage(row?: LookCacheRow | null): boolean {
   return !!(row?.image_url || row?.image_base64);
+}
+
+/** Снимок карты луков для AsyncStorage: серверный адрес нужен, чтобы перекачать картинку. */
+function toPersistedLooks(cache: Record<string, LookCacheRow>): Record<string, PersistedLookRow> {
+  const out: Record<string, PersistedLookRow> = {};
+  for (const [ck, row] of Object.entries(cache)) {
+    const local = row.image_url?.startsWith('file:') ? row.image_url : null;
+    out[ck] = {
+      combo_key: ck,
+      product_ids: row.product_ids,
+      remote_url: row.remote_url,
+      local_uri: local,
+      prompt_preview: row.prompt_preview,
+      cost_rub: row.cost_rub,
+      model: row.model,
+    };
+  }
+  return out;
 }
 
 function sleep(ms: number) {
@@ -399,18 +422,67 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   loadCacheForPerson: async () => {
     const ph = get().personHash;
     if (!ph) return;
-    const entries = await fetchLookCache(ph);
-    const cache: Record<string, LookCacheRow> = {};
-    for (const e of entries) {
-      if (e.combo_key) {
-        cache[e.combo_key] = {
-          ...e,
-          image_url: lookCacheImageUrl(ph, e.combo_key),
+
+    let entries: LookCacheRow[] | null = null;
+    try {
+      entries = await fetchLookCache(ph);
+    } catch {
+      entries = null;
+    }
+
+    // API недоступен (взломанный прод, нет сети) — показываем то, что уже лежит на устройстве.
+    if (!entries) {
+      const saved = await loadPersistedLooks(ph);
+      const restored: Record<string, LookCacheRow> = {};
+      for (const [ck, row] of Object.entries(saved)) {
+        const local = await getCachedLookUri(ph, ck);
+        restored[ck] = {
+          combo_key: ck,
+          product_ids: row.product_ids,
+          remote_url: row.remote_url,
+          image_url: local ?? undefined,
           cached: true,
+          prompt_preview: row.prompt_preview,
+          cost_rub: row.cost_rub,
+          model: row.model,
         };
       }
+      set({ lookCache: restored });
+      return;
+    }
+
+    const cache: Record<string, LookCacheRow> = {};
+    for (const e of entries) {
+      if (!e.combo_key) continue;
+      const remote = lookCacheImageUrl(ph, e.combo_key);
+      const local = await getCachedLookUri(ph, e.combo_key);
+      cache[e.combo_key] = {
+        ...e,
+        remote_url: remote,
+        image_url: local ?? remote,
+        cached: true,
+      };
     }
     set({ lookCache: cache });
+    void savePersistedLooks(ph, toPersistedLooks(cache));
+
+    // Докачиваем недостающие картинки, чтобы следующий запуск открывался без API.
+    void (async () => {
+      let downloaded = false;
+      for (const ck of Object.keys(cache)) {
+        const row = get().lookCache[ck];
+        if (!row || row.image_url?.startsWith('file:')) continue;
+        const remote = row.remote_url ?? lookCacheImageUrl(ph, ck);
+        const local = await cacheLookImage(ph, ck, remote);
+        if (!local) continue;
+        const next = { ...get().lookCache };
+        if (!next[ck]) continue;
+        next[ck] = { ...next[ck], image_url: local };
+        set({ lookCache: next });
+        downloaded = true;
+      }
+      if (downloaded) void savePersistedLooks(ph, toPersistedLooks(get().lookCache));
+    })();
   },
 
   showPersonOriginal: () => {
@@ -581,6 +653,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
 
   deleteSavedPerson: async (phash) => {
     await deletePerson(phash);
+    await deleteCachedPerson(phash);
+    await clearPersistedLooks(phash);
     await get().removePersonFromMaps(phash);
     if (get().personHash === phash) {
       await AsyncStorage.removeItem(LS_PERSON_HASH);
@@ -810,12 +884,12 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       person_hash: string;
     }) => {
       const combo = data.combo_key || ck;
+      const remote = lookCacheImageUrl(data.person_hash, combo);
       const row: LookCacheRow = {
         combo_key: combo,
         product_ids: data.product_ids,
-        image_url:
-          resolveMediaUrl(data.image_url) ||
-          lookCacheImageUrl(data.person_hash, combo),
+        remote_url: remote,
+        image_url: resolveMediaUrl(data.image_url) || remote,
         cached: !opts?.bypassCache,
       };
       set({
@@ -823,6 +897,16 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         personHash: data.person_hash,
       });
       await AsyncStorage.setItem(LS_PERSON_HASH, data.person_hash);
+      // Свежий лук сразу кладём на устройство: серверный кэш может стать недоступен.
+      void (async () => {
+        const local = await cacheLookImage(data.person_hash, combo, remote);
+        if (local) {
+          const next = { ...get().lookCache };
+          if (next[combo]) next[combo] = { ...next[combo], image_url: local };
+          set({ lookCache: next });
+        }
+        void savePersistedLooks(data.person_hash, toPersistedLooks(get().lookCache));
+      })();
       get().showResultRow(row, row.combo_key);
     };
 
@@ -876,9 +960,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     const ph = get().personHash;
     if (!ph || !ck || ck === '__original__') return;
     await deleteLook(ph, ck);
+    await deleteCachedLook(ph, ck);
     const next = { ...get().lookCache };
     delete next[ck];
     set({ lookCache: next, stageFocus: '__original__' });
+    void savePersistedLooks(ph, toPersistedLooks(next));
     get().showPersonOriginal();
     get().syncStageFromSelection();
   },

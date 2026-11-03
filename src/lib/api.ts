@@ -39,7 +39,15 @@ export function lookCacheImageUrl(phash: string, comboKey: string): string {
 
 export function resolveMediaUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  if (url.startsWith('data:') || /^https?:\/\//i.test(url)) return url;
+  // file:// и content:// — уже локальные файлы устройства (кэш луков), не трогаем.
+  if (
+    url.startsWith('data:') ||
+    /^https?:\/\//i.test(url) ||
+    url.startsWith('file:') ||
+    url.startsWith('content:')
+  ) {
+    return url;
+  }
   const path = url.startsWith('/') ? url : `/${url}`;
   const look = path.match(/^\/api\/look-cache\/([^/]+)\/(.+)\/image\/?(\?.*)?$/);
   if (look) {

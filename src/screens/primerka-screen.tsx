@@ -109,6 +109,8 @@ export function PrimerkaScreen() {
   const [cropIsNew, setCropIsNew] = useState(false);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
   const [fsOpen, setFsOpen] = useState(false);
+  // Галерея луков управляется экраном: компонент скрыт, пока не развёрнут.
+  const [looksGalleryOpen, setLooksGalleryOpen] = useState(false);
   const [fsOrigin, setFsOrigin] = useState<StageRect | null>(null);
   const showProductSheet = panelOpen && !fsOpen;
   const sheetProgress = useRef(new Animated.Value(0)).current;
@@ -732,6 +734,8 @@ export function PrimerkaScreen() {
 
       {hasLooksBar ? (
         <LooksExpandBlock
+          visible={looksGalleryOpen}
+          onOpenChange={setLooksGalleryOpen}
           keys={stageKeys}
           focusKey={stageFocus}
           uriForKey={(key) => lookUri(lookCache[key])}
@@ -745,6 +749,7 @@ export function PrimerkaScreen() {
             const row = lookCache[key];
             if (!row) return;
             showResultRow(row, key, { selectProducts: true });
+            setLooksGalleryOpen(false);
             setFsOrigin(null);
             setFsOpen(true);
           }}

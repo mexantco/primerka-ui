@@ -23,7 +23,10 @@ export type Product = {
 export type LookCacheRow = {
   combo_key: string;
   product_ids?: string[];
+  /** Активный адрес картинки: локальный файл, если лук уже скачан на устройство. */
   image_url?: string;
+  /** Серверный адрес — нужен, чтобы перекачать картинку после очистки кэша. */
+  remote_url?: string;
   image_base64?: string;
   cached?: boolean;
   prompt_preview?: string;
