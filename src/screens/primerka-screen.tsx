@@ -209,7 +209,9 @@ export function PrimerkaScreen() {
   });
 
   const stagePager = stageOnOriginal ? origStrip : lookStrip;
-  const stageSwipe = stageKeys.length >= 2 && stageW > 0;
+  // Лента показывается всегда, когда есть хотя бы один лук — так новый лук
+  // сразу виден в свёрнутой галерее, а не только при 2+ записях.
+  const stageSwipe = stageKeys.length >= 1 && stageW > 0;
 
   // Фото для удержания «Оригинал»: локальный превью (свежая загрузка) или серверный кадр.
   const holdOriginalUri =
