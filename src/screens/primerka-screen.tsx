@@ -893,6 +893,18 @@ const fsEase = Easing.bezier(0.2, 0.85, 0.22, 1);
 
 function lookUri(row?: LookCacheRow | null): string | null {
   if (!row) return null;
+  // Локальный файл уже скачан — используем его.
+  if (row.image_url) {
+    const resolved = resolveMediaUrl(row.image_url);
+    if (resolved && (resolved.startsWith('file:') || resolved.startsWith('content:') || resolved.startsWith('data:'))) {
+      return resolved;
+    }
+    // Если это http-ссылка, но есть remote_url — возможно, локальная ещё не загрузилась.
+    // Падём через на remote_url ниже.
+  }
+  // Явно сохранённый серверный адрес.
+  if (row.remote_url) return row.remote_url;
+  // Fallback на image_url (вдруг это уже http).
   if (row.image_url) return resolveMediaUrl(row.image_url);
   if (row.image_base64) return `data:image/jpeg;base64,${row.image_base64}`;
   return null;
