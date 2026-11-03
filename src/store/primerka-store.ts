@@ -1,0 +1,900 @@
+import { create } from 'zustand';
+
+import {
+  deleteLook,
+  deletePerson,
+  fetchHealth,
+  fetchLookCache,
+  fetchPersons,
+  lookCacheImageUrl,
+  resolveMediaUrl,
+  personImageUrl,
+  pickBestPhoto,
+  resolveProduct,
+  resolveProductId,
+  runTryon,
+  uploadPerson,
+  type UploadPart,
+} from '@/lib/api';
+import { comboKey } from '@/lib/combo';
+import { MAX_LOOK, TRYON_FETCH_MS } from '@/lib/config';
+import { isTransientTryonError } from '@/lib/api-message';
+import { describeError } from '@/lib/errors';
+import { showToast } from '@/components/primerka/toast';
+import { duplicateLookSlotsWarning } from '@/lib/garment';
+import { resolveGarmentImageUrl } from '@/lib/garment-image-url';
+import {
+  LS_ORIGINAL_HASH,
+  LS_PERSON_HASH,
+  LS_PRODUCTS,
+  loadOriginalMap,
+  readLegacyBrowserSession,
+  saveOriginalMap,
+} from '@/lib/storage';
+import type { LookCacheRow, Product, ProductCard } from '@/lib/types';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { Platform } from 'react-native';
+
+function newUid(): string {
+  return `p_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+}
+
+let tryonGen = 0;
+
+function lookHasImage(row?: LookCacheRow | null): boolean {
+  return !!(row?.image_url || row?.image_base64);
+}
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/** Слева направо: новые → старые. Старые записи без addedAt уезжают вправо. */
+function normalizeProducts(list: Product[]): Product[] {
+  const now = Date.now();
+  let legacy = 0;
+  const mapped = list.map((p) =>
+    p.addedAt != null && Number.isFinite(p.addedAt)
+      ? p
+      : { ...p, addedAt: now - 86_400_000 - legacy++ },
+  );
+  return mapped.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
+}
+
+function filePart(uri: string | undefined, name: string): UploadPart | null {
+  if (!uri || uri.startsWith('blob:') || uri.startsWith('data:')) return null;
+  return { uri, name, type: 'image/jpeg' };
+}
+
+/**
+ * Локальную картинку (file/content/blob от пикера) превращаем в сжатый data-URI:
+ * временные URI пикера умирают после перезапуска, а data-URI живёт в AsyncStorage,
+ * отдаётся в <Image> и уходит в генерацию без чтения файла.
+ */
+async function toDurableDataUri(uri: string): Promise<string> {
+  if (!uri || uri.startsWith('data:') || /^https?:\/\//i.test(uri)) return uri;
+  try {
+    const out = await manipulateAsync(uri, [{ resize: { width: 1280 } }], {
+      compress: 0.82,
+      format: SaveFormat.JPEG,
+      base64: true,
+    });
+    return out.base64 ? `data:image/jpeg;base64,${out.base64}` : out.uri;
+  } catch (error) {
+    console.warn('primerka: toDurableDataUri failed', error);
+    return uri;
+  }
+}
+
+function isLocalImageUri(uri: string | undefined): boolean {
+  return !!uri && !uri.startsWith('data:') && !/^https?:\/\//i.test(uri);
+}
+
+/** Старые товары с временными URI пикера → data-URI, пока исходный файл ещё читается. */
+async function migrateLocalProductImages(
+  list: Product[],
+): Promise<{ products: Product[]; changed: boolean }> {
+  let changed = false;
+  const products = await Promise.all(
+    list.map(async (p) => {
+      const images = p.images || [];
+      if (!images.some(isLocalImageUri)) return p;
+      const next = [...images];
+      for (let i = 0; i < next.length; i += 1) {
+        if (!isLocalImageUri(next[i])) continue;
+        const converted = await toDurableDataUri(next[i]);
+        if (converted !== next[i]) {
+          next[i] = converted;
+          changed = true;
+        }
+      }
+      const selIdx = p.selectedUrl ? images.indexOf(p.selectedUrl) : -1;
+      if (next.some(isLocalImageUri)) {
+        // Файл пикера недоступен — URI остался временным, картинка не отобразится.
+        console.warn('primerka: не восстановлено фото товара', p.card?.title, next.filter(isLocalImageUri)[0]);
+      }
+      return {
+        ...p,
+        images: next,
+        selectedUrl: selIdx >= 0 ? next[selIdx] : next[0],
+      };
+    }),
+  );
+  return { products, changed };
+}
+
+export type StageFocus = '__original__' | string;
+
+type PrimerkaState = {
+  hydrated: boolean;
+  products: Product[];
+  lookSelected: string[];
+  activeUid: string | null;
+  detailOpen: boolean;
+  addMode: boolean;
+  personHash: string | null;
+  originalHash: string | null;
+  personOnServer: boolean;
+  personPreviewUri: string | null;
+  lookCache: Record<string, LookCacheRow>;
+  stageFocus: StageFocus;
+  pinPersonPreview: boolean;
+  holdOriginalActive: boolean;
+  expandedCacheKey: string | null;
+  tryonGrokModel: string;
+  tryonQwenModel: string;
+  tryonSeedreamModel: string;
+  tryonFailComboKey: string | null;
+  tryonFailKind: string | null;
+  tryonMsg: string;
+  tryonMsgKind: 'err' | 'warn' | 'ok' | '';
+  stageImageUri: string | null;
+  apiReachable: boolean;
+  routeraiOk: boolean;
+  tryonBusy: boolean;
+};
+
+type PrimerkaActions = {
+  bootstrap: () => Promise<void>;
+  persistProducts: () => Promise<void>;
+  setAddMode: (v: boolean) => void;
+  closeProductPanel: () => void;
+  openProduct: (uid: string | null, opts?: { toggle?: boolean }) => void;
+  toggleLook: (uid: string, force?: boolean) => boolean;
+  getProduct: (uid: string) => Product | undefined;
+  activeForLook: () => Product[];
+  currentProductIds: () => string[];
+  syncStageFromSelection: () => void;
+  showPersonOriginal: () => void;
+  showResultRow: (
+    row: LookCacheRow,
+    ck: string,
+    opts?: { selectProducts?: boolean; refreshImage?: boolean },
+  ) => void;
+  selectProductsForLook: (ck: string) => void;
+  loadCacheForPerson: () => Promise<void>;
+  activatePerson: (phash: string) => Promise<void>;
+  applyCroppedUpload: (
+    cropped: UploadPart,
+    source: UploadPart | null,
+    isNew: boolean,
+    files?: { previewUri?: string; sourceUri?: string },
+  ) => Promise<void>;
+  deleteSavedPerson: (phash: string) => Promise<void>;
+  removePersonFromMaps: (phash: string) => Promise<void>;
+  resolveNewProduct: (url: string) => Promise<string | void>;
+  addManualProduct: (imageUri: string, linkUrl?: string) => Promise<void>;
+  syncProductsFromLooks: () => Promise<void>;
+  pickForProduct: (uid: string) => Promise<void>;
+  selectProductImage: (uid: string, url: string) => void;
+  deleteProduct: (uid: string) => void;
+  tryOnNow: (uid: string) => Promise<void>;
+  runTryonRequest: (opts?: {
+    model?: string;
+    bypassCache?: boolean;
+    promptExtra?: string;
+  }) => Promise<void>;
+  deleteCurrentLook: () => Promise<void>;
+  setHoldOriginal: (active: boolean) => void;
+  setExpandedCacheKey: (ck: string | null) => void;
+  setStageFocus: (f: StageFocus) => void;
+  slotWarning: () => string | null;
+};
+
+export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, get) => ({
+  hydrated: false,
+  products: [],
+  lookSelected: [],
+  activeUid: null,
+  detailOpen: false,
+  addMode: false,
+  personHash: null,
+  originalHash: null,
+  personOnServer: false,
+  personPreviewUri: null,
+  lookCache: {},
+  stageFocus: '__original__',
+  pinPersonPreview: false,
+  holdOriginalActive: false,
+  expandedCacheKey: null,
+  tryonGrokModel: 'x-ai/grok-imagine-image-2.0',
+  tryonQwenModel: 'qwen/qwen-image-3-pro',
+  tryonSeedreamModel: 'bytedance-seed/seedream-5-0-pro',
+  tryonFailComboKey: null,
+  tryonFailKind: null,
+  tryonMsg: '',
+  tryonMsgKind: '',
+  stageImageUri: null,
+  apiReachable: true,
+  routeraiOk: true,
+  tryonBusy: false,
+
+  getProduct: (uid) => get().products.find((p) => p.uid === uid),
+
+  activeForLook: () =>
+    get()
+      .lookSelected.map((uid) => get().products.find((p) => p.uid === uid))
+      .filter((p): p is Product => !!p && !!p.card && !!p.selectedUrl),
+
+  currentProductIds: () => get().activeForLook().map((p) => p.card.id),
+
+  persistProducts: async () => {
+    const { products, lookSelected, activeUid, detailOpen } = get();
+    try {
+      await AsyncStorage.setItem(
+        LS_PRODUCTS,
+        JSON.stringify({ products, lookSelected, activeUid, detailOpen }),
+      );
+    } catch (error) {
+      // Квота хранилища: data-URI ручных товаров крупные — не роняем приложение.
+      console.warn('primerka: persist products failed', error);
+    }
+  },
+
+  bootstrap: async () => {
+    try {
+      const health = await fetchHealth();
+      set({
+        apiReachable: true,
+        tryonGrokModel: health.tryon_grok_model || get().tryonGrokModel,
+        tryonQwenModel: health.tryon_qwen_model || get().tryonQwenModel,
+        tryonSeedreamModel: health.tryon_seedream_model || get().tryonSeedreamModel,
+        routeraiOk: !!health.routerai,
+      });
+    } catch {
+      set({ apiReachable: false, routeraiOk: false });
+    }
+    try {
+      let raw = await AsyncStorage.getItem(LS_PRODUCTS);
+      if (!raw && Platform.OS === 'web') {
+        const legacy = readLegacyBrowserSession();
+        if (legacy?.productsRaw) {
+          raw = legacy.productsRaw;
+          await AsyncStorage.setItem(LS_PRODUCTS, raw);
+        }
+      }
+      if (raw) {
+        const data = JSON.parse(raw) as {
+          products?: Product[];
+          lookSelected?: string[];
+          activeUid?: string | null;
+          detailOpen?: boolean;
+        };
+        if (Array.isArray(data.products)) {
+          const migrated = await migrateLocalProductImages(data.products);
+          set({
+            products: normalizeProducts(migrated.products),
+            lookSelected: (data.lookSelected || []).filter((uid) =>
+              data.products!.some((p) => p.uid === uid),
+            ),
+            activeUid: data.activeUid && data.products.some((p) => p.uid === data.activeUid)
+              ? data.activeUid
+              : null,
+            detailOpen: !!data.detailOpen && !!data.activeUid,
+          });
+          if (migrated.changed) void get().persistProducts();
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      let saved = await AsyncStorage.getItem(LS_PERSON_HASH);
+      if (!saved && Platform.OS === 'web') {
+        const legacy = readLegacyBrowserSession();
+        if (legacy?.personHash) {
+          saved = legacy.personHash;
+          await AsyncStorage.setItem(LS_PERSON_HASH, saved);
+          if (legacy.originalHash) {
+            await AsyncStorage.setItem(LS_ORIGINAL_HASH, legacy.originalHash);
+          }
+        }
+      }
+      if (!saved) {
+        const persons = await fetchPersons();
+        if (persons.length) {
+          const best = persons
+            .slice()
+            .sort((a, b) => (b.cached_combos || 0) - (a.cached_combos || 0))[0];
+          saved = best.person_hash;
+          await AsyncStorage.setItem(LS_PERSON_HASH, saved);
+        }
+      }
+      if (saved) {
+        const map = await loadOriginalMap();
+        const original = map[saved] || saved;
+        set({
+          personHash: saved,
+          originalHash: original,
+          personOnServer: true,
+        });
+        await AsyncStorage.setItem(LS_ORIGINAL_HASH, original);
+        try {
+          await get().loadCacheForPerson();
+        } catch {
+          /* API может быть недоступен — UI всё равно открываем */
+        }
+      }
+      get().syncStageFromSelection();
+      if (!get().products.length) {
+        void get().syncProductsFromLooks();
+      }
+    } finally {
+      set({ hydrated: true });
+    }
+  },
+
+  syncProductsFromLooks: async () => {
+    const ids = new Set<string>();
+    const collect = (ck: string, row?: { product_ids?: string[] }) => {
+      const fromRow = row?.product_ids?.length ? row.product_ids : ck.split('+');
+      for (const id of fromRow) {
+        if (id) ids.add(String(id));
+      }
+    };
+    for (const [ck, row] of Object.entries(get().lookCache)) collect(ck, row);
+    try {
+      const persons = await fetchPersons();
+      for (const person of persons) {
+        const entries = await fetchLookCache(person.person_hash);
+        for (const entry of entries) collect(entry.combo_key, entry);
+      }
+    } catch {
+      /* сеть */
+    }
+    const known = new Set(get().products.map((p) => p.card.id));
+    const added: Product[] = [];
+    let addedAt = Date.now();
+    for (const id of ids) {
+      if (known.has(id)) continue;
+      try {
+        const card = (await resolveProductId(id)) as Product['card'] & { images?: string[] };
+        const images = card.images || [];
+        added.push({
+          uid: newUid(),
+          card,
+          images,
+          selectedUrl: images[0],
+          pickInfo: 'Восстановлено из кеша луков.',
+          addedAt: addedAt++,
+        });
+        known.add(id);
+      } catch {
+        /* артикул недоступен */
+      }
+    }
+    if (!added.length) {
+      const focus = get().stageFocus;
+      if (focus && focus !== '__original__') get().selectProductsForLook(focus);
+      return;
+    }
+    set({ products: normalizeProducts([...get().products, ...added]) });
+    await get().persistProducts();
+    const focus = get().stageFocus;
+    if (focus && focus !== '__original__') get().selectProductsForLook(focus);
+    else get().syncStageFromSelection();
+  },
+
+  loadCacheForPerson: async () => {
+    const ph = get().personHash;
+    if (!ph) return;
+    const entries = await fetchLookCache(ph);
+    const cache: Record<string, LookCacheRow> = {};
+    for (const e of entries) {
+      if (e.combo_key) {
+        cache[e.combo_key] = {
+          ...e,
+          image_url: lookCacheImageUrl(ph, e.combo_key),
+          cached: true,
+        };
+      }
+    }
+    set({ lookCache: cache });
+  },
+
+  showPersonOriginal: () => {
+    const { personHash, personPreviewUri } = get();
+    if (personPreviewUri) {
+      set({ stageImageUri: personPreviewUri, stageFocus: '__original__' });
+      return;
+    }
+    if (personHash) {
+      set({
+        stageImageUri: `${personImageUrl(personHash)}?t=${Date.now()}`,
+        stageFocus: '__original__',
+      });
+    }
+  },
+
+  showResultRow: (row, ck, opts) => {
+    const uri = resolveMediaUrl(
+      row.image_url || (row.image_base64 ? `data:image/jpeg;base64,${row.image_base64}` : null),
+    );
+    if (!uri) return;
+    if (opts?.selectProducts) get().selectProductsForLook(ck);
+    const sameFocus = get().stageFocus === ck;
+    const stageImageUri =
+      sameFocus && !opts?.refreshImage
+        ? get().stageImageUri
+        : uri.includes('?')
+          ? `${uri}&t=${Date.now()}`
+          : `${uri}?t=${Date.now()}`;
+    set({
+      stageImageUri,
+      stageFocus: ck,
+      tryonFailComboKey: null,
+      tryonFailKind: null,
+      pinPersonPreview: false,
+      holdOriginalActive: false,
+      tryonMsg: '',
+      tryonMsgKind: '',
+    });
+  },
+
+  selectProductsForLook: (ck) => {
+    const row = get().lookCache[ck];
+    const ids = (row?.product_ids?.length ? row.product_ids : ck.split('+'))
+      .map((id) => String(id))
+      .filter(Boolean);
+    const uids: string[] = [];
+    for (const id of ids) {
+      const p = get().products.find((x) => String(x.card.id) === id);
+      if (p && uids.length < MAX_LOOK && !uids.includes(p.uid)) uids.push(p.uid);
+    }
+    if (!uids.length) return;
+    set({
+      lookSelected: uids,
+      activeUid: uids[0],
+      detailOpen: false,
+      addMode: false,
+      holdOriginalActive: false,
+    });
+  },
+
+  syncStageFromSelection: () => {
+    const ids = get().currentProductIds();
+    const ck = ids.length ? comboKey(ids) : '';
+    const cached = ck ? get().lookCache[ck] : null;
+    const hasImg = !!(cached?.image_url || cached?.image_base64);
+
+    if (!ids.length) {
+      set({ stageFocus: '__original__', holdOriginalActive: false });
+      get().showPersonOriginal();
+      return;
+    }
+    if (hasImg && !get().pinPersonPreview) {
+      get().showResultRow(cached!, ck);
+      return;
+    }
+    get().showPersonOriginal();
+  },
+
+  setAddMode: (v) => {
+    set({ addMode: v, activeUid: v ? null : get().activeUid });
+    get().persistProducts();
+    get().syncStageFromSelection();
+  },
+
+  closeProductPanel: () => {
+    if (!get().addMode && !get().detailOpen) return;
+    set({ addMode: false, detailOpen: false });
+    get().persistProducts();
+  },
+
+  openProduct: (uid, opts) => {
+    if (!uid) return;
+    const toggle = opts?.toggle;
+    if (toggle && get().activeUid === uid) {
+      set({ detailOpen: !get().detailOpen });
+    } else {
+      set({ activeUid: uid, detailOpen: true, addMode: false });
+    }
+    get().persistProducts();
+    get().syncStageFromSelection();
+  },
+
+  toggleLook: (uid, force) => {
+    const on = force !== undefined ? force : !get().lookSelected.includes(uid);
+    set({ pinPersonPreview: false });
+    if (on) {
+      if (get().lookSelected.includes(uid)) return true;
+      if (get().lookSelected.length >= MAX_LOOK) {
+        set({ tryonMsg: `В примерке не больше ${MAX_LOOK} вещей — снимите галочку с другой.`, tryonMsgKind: 'err' });
+        return false;
+      }
+      const p = get().getProduct(uid);
+      if (!p?.selectedUrl) {
+        set({ tryonMsg: 'Сначала выберите кадр товара.', tryonMsgKind: 'err' });
+        return false;
+      }
+      set({ lookSelected: [...get().lookSelected, uid] });
+    } else {
+      set({ lookSelected: get().lookSelected.filter((id) => id !== uid) });
+    }
+    get().persistProducts();
+    get().syncStageFromSelection();
+    return true;
+  },
+
+  activatePerson: async (phash) => {
+    const map = await loadOriginalMap();
+    set({
+      personHash: phash,
+      originalHash: map[phash] || phash,
+      personOnServer: true,
+      personPreviewUri: null,
+      lookCache: {},
+      stageFocus: '__original__',
+      expandedCacheKey: null,
+      holdOriginalActive: false,
+    });
+    await AsyncStorage.setItem(LS_PERSON_HASH, phash);
+    await get().loadCacheForPerson();
+    get().syncStageFromSelection();
+  },
+
+  removePersonFromMaps: async (phash) => {
+    const map = await loadOriginalMap();
+    const mappedSource = map[phash];
+    delete map[phash];
+    for (const k of Object.keys(map)) {
+      if (map[k] === phash) delete map[k];
+    }
+    await saveOriginalMap(map);
+    const current = get().personHash;
+    const staleOriginal =
+      get().originalHash === phash || (!!mappedSource && get().originalHash === mappedSource);
+    if (staleOriginal) {
+      const nextOriginal = current && current !== phash ? map[current] || current : null;
+      set({ originalHash: nextOriginal });
+      if (nextOriginal) await AsyncStorage.setItem(LS_ORIGINAL_HASH, nextOriginal);
+      else await AsyncStorage.removeItem(LS_ORIGINAL_HASH);
+    }
+    const ls = await AsyncStorage.getItem(LS_ORIGINAL_HASH);
+    if (ls === phash || (mappedSource && ls === mappedSource)) {
+      const keep = get().originalHash;
+      if (keep) await AsyncStorage.setItem(LS_ORIGINAL_HASH, keep);
+      else await AsyncStorage.removeItem(LS_ORIGINAL_HASH);
+    }
+  },
+
+  deleteSavedPerson: async (phash) => {
+    await deletePerson(phash);
+    await get().removePersonFromMaps(phash);
+    if (get().personHash === phash) {
+      await AsyncStorage.removeItem(LS_PERSON_HASH);
+      set({
+        personHash: null,
+        personOnServer: false,
+        lookCache: {},
+        personPreviewUri: null,
+        stageImageUri: null,
+      });
+      get().syncStageFromSelection();
+    }
+  },
+
+  applyCroppedUpload: async (cropped, source, isNew, files) => {
+    const previous = {
+      personHash: get().personHash,
+      originalHash: get().originalHash,
+      personOnServer: get().personOnServer,
+      personPreviewUri: get().personPreviewUri,
+      stageImageUri: get().stageImageUri,
+      stageFocus: get().stageFocus,
+      pinPersonPreview: get().pinPersonPreview,
+      holdOriginalActive: get().holdOriginalActive,
+      lookCache: get().lookCache,
+    };
+    const personPart = filePart(files?.previewUri, 'person.jpg') || cropped;
+    const sourcePart = filePart(files?.sourceUri, 'source.jpg') || source;
+    let data: { person_hash: string; source_hash?: string };
+    try {
+      data = await uploadPerson(personPart, sourcePart);
+    } catch (error) {
+      console.warn('primerka: crop upload failed', describeError(error), error);
+      set(previous);
+      throw new Error(describeError(error));
+    }
+    const phash = data?.person_hash;
+    if (!phash) {
+      const message = `сервер не вернул person_hash: ${JSON.stringify(data)}`;
+      console.warn('primerka:', message);
+      set(previous);
+      throw new Error(message);
+    }
+    const sourceHash = isNew ? data.source_hash || phash : phash;
+    try {
+      const map = await loadOriginalMap();
+      map[phash] = sourceHash;
+      await saveOriginalMap(map);
+      await AsyncStorage.setItem(LS_ORIGINAL_HASH, sourceHash);
+      await AsyncStorage.setItem(LS_PERSON_HASH, phash);
+    } catch (error) {
+      console.warn('primerka: save person hash', describeError(error), error);
+    }
+    const stageImageUri = `${personImageUrl(phash)}?t=${Date.now()}`;
+    set({
+      personHash: phash,
+      originalHash: sourceHash,
+      personOnServer: true,
+      personPreviewUri: stageImageUri,
+      stageImageUri,
+      stageFocus: '__original__',
+      pinPersonPreview: true,
+      holdOriginalActive: false,
+      lookCache: {},
+    });
+    try {
+      await get().loadCacheForPerson();
+    } catch (error) {
+      console.warn('primerka: look cache after new photo', describeError(error), error);
+    }
+    get().showPersonOriginal();
+    get().syncStageFromSelection();
+    console.warn('primerka: switched to new photo', phash);
+  },
+
+  resolveNewProduct: async (url) => {
+    if (!url) return;
+    const card = (await resolveProduct(url)) as ProductCard & { images?: string[] };
+    const uid = newUid();
+    const images = card.images || [];
+    const product: Product = {
+      uid,
+      card: { ...card, url: card.url || url },
+      images,
+      selectedUrl: images[0] || undefined,
+      pickInfo: '',
+      addedAt: Date.now(),
+    };
+    set({
+      products: normalizeProducts([...get().products, product]),
+      addMode: false,
+      activeUid: uid,
+      detailOpen: true,
+    });
+    await get().persistProducts();
+    if (images.length > 1) await get().pickForProduct(uid);
+    get().syncStageFromSelection();
+  },
+
+  addManualProduct: async (imageUri, linkUrl) => {
+    const uri = imageUri.trim();
+    if (!uri) {
+      set({ tryonMsg: 'Выберите фото вещи.', tryonMsgKind: 'err' });
+      return;
+    }
+    const storedUri = await toDurableDataUri(uri);
+    if (storedUri === uri && isLocalImageUri(uri)) {
+      showToast('Не удалось закодировать фото — после перезагрузки приложения оно может не отобразиться.');
+    }
+    const link = linkUrl?.trim() || '';
+    const id = `m_${Date.now().toString(36)}`;
+    let title = 'Товар вручную';
+    if (link) {
+      try {
+        title = new URL(link).hostname.replace(/^www\./, '');
+      } catch {
+        title = link.slice(0, 48);
+      }
+    }
+    const product: Product = {
+      uid: newUid(),
+      card: {
+        id,
+        title,
+        url: link || undefined,
+        garment_label: 'garment',
+        garment_slot: 'other',
+      },
+      images: [storedUri],
+      selectedUrl: storedUri,
+      pickInfo: 'Фото загружено вручную.',
+      addedAt: Date.now(),
+    };
+    set({
+      products: normalizeProducts([...get().products, product]),
+      addMode: false,
+      activeUid: product.uid,
+      detailOpen: true,
+      tryonMsg: '',
+      tryonMsgKind: '',
+    });
+    await get().persistProducts();
+    get().syncStageFromSelection();
+  },
+
+  pickForProduct: async (uid) => {
+    const p = get().getProduct(uid);
+    if (!p?.images?.length) return;
+    const pick = await pickBestPhoto(p.images, p.card.id);
+    const idx = Math.max(0, (pick.best_index || 1) - 1);
+    p.selectedUrl = p.images[idx];
+    p.bestIndex = pick.best_index;
+    p.pickInfo = pick.reason || '';
+    set({ products: normalizeProducts(get().products.map((x) => (x.uid === uid ? { ...p } : x))) });
+    await get().persistProducts();
+  },
+
+  selectProductImage: (uid, url) => {
+    const current = get().getProduct(uid);
+    if (!current || current.selectedUrl === url) return;
+    set({
+      products: normalizeProducts(
+        get().products.map((p) => (p.uid === uid ? { ...p, selectedUrl: url } : p)),
+      ),
+    });
+    get().persistProducts();
+    get().syncStageFromSelection();
+  },
+
+  deleteProduct: (uid) => {
+    const nextProducts = normalizeProducts(get().products.filter((p) => p.uid !== uid));
+    set({
+      products: nextProducts,
+      lookSelected: get().lookSelected.filter((id) => id !== uid),
+      activeUid: get().activeUid === uid ? nextProducts[0]?.uid || null : get().activeUid,
+    });
+    get().persistProducts();
+    get().syncStageFromSelection();
+  },
+
+  tryOnNow: async (uid) => {
+    if (get().tryonBusy) return;
+    const p = get().getProduct(uid);
+    if (!p?.selectedUrl) {
+      set({ tryonMsg: 'Сначала выберите кадр товара.', tryonMsgKind: 'err' });
+      return;
+    }
+    if (!get().personOnServer) {
+      showToast('Сначала загрузите фото для примерки');
+      return;
+    }
+    // «Примерить сразу»: в примерке только эта вещь, генерация идёт к оригиналу.
+    set({
+      lookSelected: [uid],
+      activeUid: uid,
+      addMode: false,
+      detailOpen: false,
+      pinPersonPreview: false,
+      holdOriginalActive: false,
+    });
+    await get().persistProducts();
+    get().syncStageFromSelection();
+    await get().runTryonRequest();
+  },
+
+  runTryonRequest: async (opts) => {
+    const act = get().activeForLook();
+    if (!act.length || !get().personOnServer) return;
+    const items = await Promise.all(
+      act.map(async (p) => ({
+        product_id: p.card.id,
+        image_url: await resolveGarmentImageUrl(p.selectedUrl!),
+        label: p.card.garment_label || 'garment',
+      })),
+    );
+    const ck = comboKey(get().currentProductIds());
+    const seq = ++tryonGen;
+    set({ tryonBusy: true, tryonFailComboKey: null, tryonMsg: 'Генерация…', tryonMsgKind: '' });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRYON_FETCH_MS);
+    const stillCurrent = () => seq === tryonGen;
+
+    const applyLook = async (data: {
+      combo_key?: string;
+      product_ids?: string[];
+      image_url?: string;
+      person_hash: string;
+    }) => {
+      const combo = data.combo_key || ck;
+      const row: LookCacheRow = {
+        combo_key: combo,
+        product_ids: data.product_ids,
+        image_url:
+          resolveMediaUrl(data.image_url) ||
+          lookCacheImageUrl(data.person_hash, combo),
+        cached: !opts?.bypassCache,
+      };
+      set({
+        lookCache: { ...get().lookCache, [row.combo_key]: row },
+        personHash: data.person_hash,
+      });
+      await AsyncStorage.setItem(LS_PERSON_HASH, data.person_hash);
+      get().showResultRow(row, row.combo_key);
+    };
+
+    const recoverFromCache = async () => {
+      for (let i = 0; i < 12; i += 1) {
+        if (!stillCurrent()) return true;
+        await sleep(i === 0 ? 1500 : 5000);
+        if (!stillCurrent()) return true;
+        try {
+          await get().loadCacheForPerson();
+        } catch {
+          continue;
+        }
+        const row = get().lookCache[ck];
+        if (lookHasImage(row)) {
+          get().showResultRow(row, ck, { refreshImage: true });
+          return true;
+        }
+      }
+      return false;
+    };
+
+    try {
+      const data = await runTryon({
+        items,
+        personHash: get().personHash,
+        model: opts?.model,
+        bypassCache: opts?.bypassCache,
+        promptExtra: opts?.promptExtra,
+        signal: controller.signal,
+      });
+      if (!stillCurrent()) return;
+      await applyLook(data);
+    } catch (e) {
+      if (!stillCurrent()) return;
+      if (isTransientTryonError(e) && (await recoverFromCache())) return;
+      if (!stillCurrent()) return;
+      showToast(e);
+      set({ tryonFailComboKey: ck, tryonFailKind: 'unknown', tryonMsg: '', tryonMsgKind: '' });
+    } finally {
+      clearTimeout(timer);
+      if (stillCurrent()) {
+        set({ tryonBusy: false });
+        get().syncStageFromSelection();
+      }
+    }
+  },
+
+  deleteCurrentLook: async () => {
+    const ck = get().stageFocus;
+    const ph = get().personHash;
+    if (!ph || !ck || ck === '__original__') return;
+    await deleteLook(ph, ck);
+    const next = { ...get().lookCache };
+    delete next[ck];
+    set({ lookCache: next, stageFocus: '__original__' });
+    get().showPersonOriginal();
+    get().syncStageFromSelection();
+  },
+
+  setHoldOriginal: (active) => {
+    // Чисто визуальный флаг: экран рисует фото оригинала оверлеем поверх сцены,
+    // не перестраивая ленту — иначе ячейки перемонтируются и мелькает пустой фон.
+    set({ holdOriginalActive: active });
+  },
+
+  setExpandedCacheKey: (ck) => set({ expandedCacheKey: ck }),
+
+  setStageFocus: (f) => {
+    set({ stageFocus: f });
+    get().syncStageFromSelection();
+  },
+
+  slotWarning: () => duplicateLookSlotsWarning(get().products, get().lookSelected),
+}));

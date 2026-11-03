@@ -1,0 +1,1634 @@
+import { Image } from 'expo-image';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import * as ImagePicker from 'expo-image-picker';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Reanimated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  Animated,
+  Easing,
+  Modal,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { CropModal } from '@/components/primerka/crop-modal';
+import {
+  LookStripRow,
+  useLookStripPager,
+  useOrigNeighborPager,
+} from '@/components/primerka/look-strip-pager';
+import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
+import { fetchPersons, getApiBase, personImageUrl, resolveMediaUrl } from '@/lib/api';
+import { comboKey } from '@/lib/combo';
+import { describeError } from '@/lib/errors';
+import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
+import type { LookCacheRow, SavedPerson } from '@/lib/types';
+import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
+import { usePrimerkaStore } from '@/store/primerka-store';
+import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
+
+export function PrimerkaScreen() {
+  useIncomingWbProduct();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const containerW = Math.min(width, primerkaLayout.maxWidth);
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0);
+  const stageMin = Math.max(240, Math.round(height * 0.42));
+
+  const store = usePrimerkaStore();
+  const {
+    hydrated,
+    bootstrap,
+    products,
+    lookSelected,
+    activeUid,
+    detailOpen,
+    addMode,
+    personHash,
+    personPreviewUri,
+    personOnServer,
+    lookCache,
+    stageImageUri,
+    stageFocus,
+    tryonMsg,
+    tryonMsgKind,
+    tryonBusy,
+    tryonFailComboKey,
+    expandedCacheKey,
+    apiReachable,
+    routeraiOk,
+    syncStageFromSelection,
+    persistProducts,
+    setAddMode,
+    closeProductPanel,
+    openProduct,
+    toggleLook,
+    resolveNewProduct,
+    addManualProduct,
+    tryOnNow,
+    selectProductImage,
+    deleteProduct,
+    runTryonRequest,
+    deleteCurrentLook,
+    setHoldOriginal,
+    holdOriginalActive,
+    setExpandedCacheKey,
+    setStageFocus,
+    showResultRow,
+    slotWarning,
+    activatePerson,
+    applyCroppedUpload,
+    deleteSavedPerson,
+  } = store;
+
+  const panelOpen = addMode || (detailOpen && !!activeUid);
+  const productSheetMaxH = useMemo(() => Math.round(Math.min(height * 0.78, height * 0.55)), [height]);
+
+  const [personPickerOpen, setPersonPickerOpen] = useState(false);
+  const [persons, setPersons] = useState<SavedPerson[]>([]);
+  const [regenOpen, setRegenOpen] = useState(false);
+  const [regenExtra, setRegenExtra] = useState('');
+  const [addUrl, setAddUrl] = useState('');
+  const [addManualOpen, setAddManualOpen] = useState(false);
+  const [manualLink, setManualLink] = useState('');
+  const [manualImageUri, setManualImageUri] = useState<string | null>(null);
+  const [manualBusy, setManualBusy] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropUrl, setCropUrl] = useState<string | null>(null);
+  const [cropSource, setCropSource] = useState<Blob | null>(null);
+  const [cropIsNew, setCropIsNew] = useState(false);
+  const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
+  const [fsOpen, setFsOpen] = useState(false);
+  const [fsOrigin, setFsOrigin] = useState<StageRect | null>(null);
+  const showProductSheet = panelOpen && !fsOpen;
+  const sheetProgress = useRef(new Animated.Value(0)).current;
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const stageRef = useRef<View>(null);
+  const stripRef = useRef<ScrollView>(null);
+
+  // Прокрутка галереи кадров: свой PanResponder + сдвиг ряда (ScrollView в этом
+  // контексте на Android прокрутку не включает — проверено двумя вариантами).
+  const galleryW = useRef(0);
+  const galleryContentW = useRef(0);
+  const galleryDrag = useRef(new Animated.Value(0)).current;
+  const galleryOffset = useRef(0);
+  const galleryPan = useRef(
+    PanResponder.create({
+      // Capture-фаза: без неё дочерние Pressable (миниатюры) удерживают жест
+      // и свайп до контейнера не доходит.
+      onMoveShouldSetPanResponderCapture: (_e, g) =>
+        Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderMove: (_e, g) => {
+        const max = Math.max(0, galleryContentW.current - galleryW.current);
+        galleryDrag.setValue(Math.min(0, Math.max(-max, galleryOffset.current + g.dx)));
+      },
+      onPanResponderRelease: (_e, g) => {
+        const max = Math.max(0, galleryContentW.current - galleryW.current);
+        galleryOffset.current = Math.min(0, Math.max(-max, galleryOffset.current + g.dx));
+        galleryDrag.setValue(galleryOffset.current);
+      },
+      onPanResponderTerminate: () => {
+        galleryDrag.setValue(galleryOffset.current);
+      },
+    }),
+  ).current;
+
+  const stageKeys = useMemo(() => sortedLookKeys(lookCache), [lookCache]);
+  const stageW = stageBox.w;
+
+  useEffect(() => {
+    const open = showProductSheet;
+    Animated.parallel([
+      Animated.timing(sheetProgress, {
+        toValue: open ? 1 : 0,
+        duration: open ? 420 : 360,
+        easing: productSheetEase,
+        useNativeDriver: false,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: open ? 1 : 0,
+        duration: open ? 320 : 280,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [backdropOpacity, sheetProgress, showProductSheet]);
+
+  const sheetMaxHeight = useMemo(
+    () =>
+      sheetProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, productSheetMaxH],
+      }),
+    [productSheetMaxH, sheetProgress],
+  );
+
+  const sheetShadowOpacity = useMemo(
+    () =>
+      sheetProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 0.16],
+      }),
+    [sheetProgress],
+  );
+
+  const commitLookKey = useCallback(
+    (key: string) => {
+      const row = lookCache[key];
+      if (row) showResultRow(row, key, { selectProducts: true });
+    },
+    [lookCache, showResultRow],
+  );
+
+  const stageOnOriginal = stageFocus === '__original__' && stageKeys.length >= 2;
+
+  const lookStrip = useLookStripPager({
+    keys: stageKeys,
+    focusKey: stageKeys.includes(stageFocus) ? stageFocus : stageKeys[0] ?? '',
+    width: stageW,
+    onCommitKey: commitLookKey,
+  });
+
+  const origStrip = useOrigNeighborPager({
+    keys: stageKeys,
+    width: stageW,
+    active: stageOnOriginal,
+    onCommitKey: commitLookKey,
+  });
+
+  const stagePager = stageOnOriginal ? origStrip : lookStrip;
+  const stageSwipe = stageKeys.length >= 2 && stageW > 0;
+
+  // Фото для удержания «Оригинал»: локальный превью (свежая загрузка) или серверный кадр.
+  const holdOriginalUri =
+    personPreviewUri || (personHash ? `${personImageUrl(personHash)}?v=${personHash.slice(0, 8)}` : null);
+  useEffect(() => {
+    if (holdOriginalUri && /^https?:/i.test(holdOriginalUri)) void Image.prefetch(holdOriginalUri);
+  }, [holdOriginalUri]);
+
+  const openFullscreen = useCallback(() => {
+    if (!stageImageUri) return;
+    stageRef.current?.measureInWindow((x, y, w, h) => {
+      if (w > 0 && h > 0) setFsOrigin({ x, y, w, h });
+      setFsOpen(true);
+    });
+  }, [stageImageUri]);
+
+  const onStageDrag = useCallback(
+    (dx: number) => {
+      if (!stageSwipe) return;
+      stagePager.onPan(dx);
+    },
+    [stagePager, stageSwipe],
+  );
+
+  const onStageDragEnd = useCallback(
+    (dx: number, dy: number) => {
+      if (!stageSwipe) return;
+      stagePager.onPanEnd(dx, dy);
+    },
+    [stagePager, stageSwipe],
+  );
+
+  // Новый товар всегда в начале ленты (сортировка новые → старые) — прокручиваем к нему.
+  const newestUid = products[0]?.uid;
+  useEffect(() => {
+    if (newestUid) stripRef.current?.scrollTo({ x: 0, animated: true });
+  }, [newestUid]);
+
+  useEffect(() => {
+    galleryDrag.setValue(0);
+    galleryOffset.current = 0;
+  }, [activeUid, galleryDrag]);
+
+  const stageGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .maxPointers(1)
+      .activeOffsetX([-16, 16])
+      .failOffsetY([-12, 12])
+      .onUpdate((e) => {
+        runOnJS(onStageDrag)(e.translationX);
+      })
+      .onEnd((e) => {
+        runOnJS(onStageDragEnd)(e.translationX, e.translationY);
+      });
+    const tap = Gesture.Tap()
+      .maxDistance(12)
+      .onEnd(() => {
+        runOnJS(openFullscreen)();
+      });
+    return Gesture.Exclusive(pan, tap);
+  }, [onStageDrag, onStageDragEnd, openFullscreen]);
+
+  useEffect(() => {
+    bootstrap();
+  }, [bootstrap]);
+
+  const ids = store.currentProductIds();
+  const ck = ids.length ? comboKey(ids) : '';
+  const cached = ck ? lookCache[ck] : null;
+  const hasCachedLook = !!(cached?.image_url || cached?.image_base64);
+  const personOk = personOnServer;
+  const showLookAction = personOk && ids.length > 0;
+  const slotWarn = slotWarning();
+
+  const openAddMode = useCallback(() => {
+    setAddUrl('');
+    setAddManualOpen(false);
+    setManualLink('');
+    setManualImageUri(null);
+    setAddMode(true);
+  }, [setAddMode]);
+
+  const pickManualImage = useCallback(async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.92,
+      allowsEditing: false,
+    });
+    if (res.canceled || !res.assets[0]?.uri) return;
+    setManualImageUri(res.assets[0].uri);
+  }, []);
+
+  const closeAddPanel = useCallback(() => {
+    setAddMode(false);
+    setAddManualOpen(false);
+    setManualLink('');
+    setManualImageUri(null);
+  }, [setAddMode]);
+
+  const dismissProductSheet = useCallback(() => {
+    closeAddPanel();
+    closeProductPanel();
+  }, [closeAddPanel, closeProductPanel]);
+
+  const openPicker = useCallback(async () => {
+    setPersonPickerOpen(true);
+    try {
+      setPersons(await fetchPersons());
+    } catch (e) {
+      Alert.alert('Ошибка', e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  const pickNewPhoto = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 1,
+      allowsEditing: false,
+    });
+    if (res.canceled || !res.assets[0]?.uri) return;
+    setCropIsNew(true);
+    setCropUrl(res.assets[0].uri);
+    setCropSource(null);
+    setCropOpen(true);
+    setPersonPickerOpen(false);
+  };
+
+  const openRecrop = async () => {
+    if (!personHash) return;
+    const bust = Date.now();
+    const hash = encodeURIComponent(personHash);
+    const candidates = [
+      `${getApiBase()}/api/person/${hash}/source/image?t=${bust}`,
+      `${personImageUrl(personHash)}?t=${bust}`,
+    ];
+    let url: string | null = null;
+    for (const candidate of candidates) {
+      try {
+        const r = await fetch(candidate, { cache: 'no-store' });
+        if (r.ok) {
+          url = candidate;
+          break;
+        }
+      } catch {
+        /* next */
+      }
+    }
+    if (!url) {
+      Alert.alert('Ошибка', 'Не удалось загрузить исходник текущего фото');
+      return;
+    }
+    setCropIsNew(false);
+    setCropUrl(url);
+    setCropSource(null);
+    setCropOpen(true);
+  };
+
+  const active = products.find((p) => p.uid === activeUid);
+  const lookIndex = (uid: string) => lookSelected.indexOf(uid);
+
+  if (!hydrated) {
+    return (
+      <View style={styles.boot}>
+        <Text style={styles.meta}>Загрузка…</Text>
+      </View>
+    );
+  }
+
+  const hasLooksBar = Object.keys(lookCache).length > 0;
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+      <View style={[styles.page, { maxWidth: containerW, paddingBottom: bottomInset + 4 }]}>
+        <View style={styles.productsChrome}>
+          <View style={[styles.productUnified, showProductSheet && styles.productUnifiedOpen]}>
+            <View style={[styles.card, showProductSheet && styles.cardOpen]}>
+            <ScrollView
+              ref={stripRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.strip}
+              contentContainerStyle={styles.stripContent}>
+              <Pressable
+                style={[styles.stripItem, addMode && styles.stripActive]}
+                onPress={openAddMode}>
+                <View style={styles.stripFrame}>
+                  <Text style={styles.stripAdd}>+</Text>
+                </View>
+              </Pressable>
+              {products.map((p) => {
+                const idx = lookIndex(p.uid);
+                const thumb = p.selectedUrl || p.images?.[0];
+                const atMax = lookSelected.length >= 3 && idx < 0;
+                return (
+                  <View
+                    key={p.uid}
+                    style={[
+                      styles.stripItem,
+                      activeUid === p.uid && !addMode && styles.stripActive,
+                      idx >= 0 && styles.stripInLook,
+                    ]}>
+                    <Pressable onPress={() => openProduct(p.uid, { toggle: true })}>
+                      <View
+                        style={[
+                          styles.stripFrame,
+                          activeUid === p.uid && !addMode && styles.stripFrameActive,
+                          idx >= 0 && !(activeUid === p.uid && !addMode) && styles.stripFrameInLook,
+                        ]}>
+                        {thumb ? (
+                          <Image
+                            key={thumb}
+                            source={{ uri: thumb }}
+                            style={styles.stripImg}
+                            contentFit="cover"
+                          />
+                        ) : (
+                          <Text style={styles.meta}>?</Text>
+                        )}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.badge, idx >= 0 && styles.badgeOn]}
+                      disabled={atMax}
+                      hitSlop={8}
+                      onPress={() => toggleLook(p.uid)}>
+                      <Text style={[styles.badgeText, idx >= 0 && styles.badgeTextOn]}>
+                        {idx >= 0 ? String(idx + 1) : ''}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </ScrollView>
+            {slotWarn ? <Text style={styles.slotWarn}>{slotWarn}</Text> : null}
+          </View>
+          <Animated.View
+            style={[
+              styles.productSheetWrap,
+              showProductSheet && styles.productSheetWrapOpen,
+              {
+                maxHeight: sheetMaxHeight,
+                shadowOpacity: sheetShadowOpacity,
+                elevation: showProductSheet ? 12 : 0,
+              },
+            ]}
+            pointerEvents={showProductSheet ? 'auto' : 'none'}
+            accessibilityElementsHidden={!showProductSheet}
+            importantForAccessibility={showProductSheet ? 'auto' : 'no-hide-descendants'}>
+            {/* Галерея без ScrollView: свайп сдвигает ряд напрямую, как слайдер луков. */}
+            {!addMode && active ? (
+              <View
+                style={styles.gallery}
+                onLayout={(e) => {
+                  galleryW.current = e.nativeEvent.layout.width;
+                }}
+                {...galleryPan.panHandlers}>
+                <Animated.View
+                  onLayout={(e) => {
+                    galleryContentW.current = e.nativeEvent.layout.width;
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    // Без этого ряд растягивается на ширину контейнера: content == viewport,
+                    // max-сдвиг = 0 и прокрутка «не работает».
+                    alignSelf: 'flex-start',
+                    transform: [{ translateX: galleryDrag }],
+                  }}>
+                  {(active.images || []).map((url, i) => {
+                    const selected = url === active.selectedUrl;
+                    return (
+                      <Pressable key={url} onPress={() => selectProductImage(active.uid, url)}>
+                        <View
+                          style={[
+                            styles.thumb,
+                            selected && styles.thumbSelected,
+                            active.bestIndex === i + 1 && !selected && styles.thumbBest,
+                          ]}>
+                          <Image source={{ uri: url }} style={styles.thumbImg} contentFit="cover" />
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </Animated.View>
+              </View>
+            ) : null}
+            <ScrollView
+              style={styles.productSheetScroll}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={showProductSheet}>
+              <View style={styles.detail}>
+                {addMode ? (
+                  <>
+                    <Text style={styles.detailTitle}>Новый товар</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ссылка Wildberries"
+                      value={addUrl}
+                      onChangeText={setAddUrl}
+                      autoCapitalize="none"
+                    />
+                    <View style={styles.btnRow}>
+                      <Btn fill label="Загрузить карточку" onPress={() => resolveNewProduct(addUrl.trim())} />
+                      <Btn fill label="Отмена" secondary onPress={closeAddPanel} />
+                    </View>
+                    <View style={styles.addManualToggle}>
+                      <Btn
+                        fill
+                        secondary
+                        label={addManualOpen ? 'Скрыть ручное добавление' : 'Добавить вручную'}
+                        onPress={() => setAddManualOpen((v) => !v)}
+                      />
+                    </View>
+                    {addManualOpen ? (
+                      <View style={styles.manualBlock}>
+                        <Btn fill secondary label="Загрузить изображение" onPress={pickManualImage} />
+                        {manualImageUri ? (
+                          <Image source={{ uri: manualImageUri }} style={styles.manualPreview} contentFit="cover" />
+                        ) : (
+                          <Text style={styles.meta}>Фото вещи для примерки (обязательно)</Text>
+                        )}
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Ссылка на товар (необязательно)"
+                          value={manualLink}
+                          onChangeText={setManualLink}
+                          autoCapitalize="none"
+                        />
+                        <View style={styles.btnRow}>
+                          <Btn
+                            fill
+                            label="Добавить товар"
+                            disabled={!manualImageUri || manualBusy}
+                            onPress={async () => {
+                              if (!manualImageUri) return;
+                              setManualBusy(true);
+                              try {
+                                await addManualProduct(manualImageUri, manualLink.trim());
+                                setAddManualOpen(false);
+                                setManualLink('');
+                                setManualImageUri(null);
+                              } catch (e) {
+                                Alert.alert('Ошибка', describeError(e));
+                              } finally {
+                                setManualBusy(false);
+                              }
+                            }}
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+                  </>
+                ) : active ? (
+                  <>
+                    <Pressable onPress={() => openProduct(active.uid, { toggle: true })}>
+                      <Text style={styles.detailTitle}>{active.card.title || 'Товар'}</Text>
+                    </Pressable>
+                    <Text style={styles.meta}>
+                      лейбл: {active.card.garment_label || '—'} · тип:{' '}
+                      {slotLabelRu(garmentSlotForProduct(active))}
+                    </Text>
+                    <View style={styles.btnRow}>
+                      <Btn
+                        fill
+                        label="Примерить сразу"
+                        disabled={tryonBusy}
+                        onPress={() => tryOnNow(active.uid)}
+                      />
+                      <Btn
+                        fill
+                        secondary
+                        label={lookSelected.includes(active.uid) ? 'Убрать из лука' : 'Добавить в лук'}
+                        onPress={() => toggleLook(active.uid)}
+                      />
+                      <Btn fill label="Удалить" danger onPress={() => deleteProduct(active.uid)} />
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            </ScrollView>
+          </Animated.View>
+          </View>
+        </View>
+
+        <View style={styles.tryonSection}>
+          <View
+            ref={stageRef}
+            style={[styles.stage, { minHeight: stageMin }]}
+            onLayout={(e) => {
+              const { width: w, height: h } = e.nativeEvent.layout;
+              setStageBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+            }}>
+            <GestureDetector gesture={stageGesture}>
+              <View style={{ flex: 1 }} collapsable={false}>
+                {stageImageUri && stageBox.w > 0 ? (
+                  stageSwipe ? (
+                    <LookStripRow
+                      stripKeys={stagePager.stripKeys}
+                      width={stageBox.w}
+                      height={stageBox.h}
+                      drag={stagePager.drag}
+                      uriForKey={(key) =>
+                        key === '__original__'
+                          ? resolveMediaUrl(stageImageUri) || stageImageUri
+                          : lookUri(lookCache[key])
+                      }
+                    />
+                  ) : (
+                    <Image
+                      source={{ uri: resolveMediaUrl(stageImageUri) || stageImageUri }}
+                      style={{ width: stageBox.w, height: stageBox.h }}
+                      contentFit="contain"
+                    />
+                  )
+                ) : (
+                  <View style={styles.placeholderWrap}>
+                    <Text style={styles.placeholder}>
+                      {stageImageUri ? 'Загрузка кадра…' : 'Загрузите фото'}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </GestureDetector>
+            {holdOriginalActive && holdOriginalUri ? (
+              <Image
+                source={{ uri: holdOriginalUri }}
+                style={StyleSheet.absoluteFill}
+                contentFit="contain"
+                pointerEvents="none"
+              />
+            ) : null}
+            {lookSelected.length > 0 ? (
+              <View style={styles.stageBadge} pointerEvents="none">
+                <Text style={styles.comboInfo}>{lookSelected.length}/3</Text>
+              </View>
+            ) : null}
+            {tryonMsg ? (
+              <View style={styles.stageMsg} pointerEvents="none">
+                <Text
+                  style={[
+                    styles.chip,
+                    tryonMsgKind === 'err' && styles.chipErr,
+                    tryonMsgKind === 'warn' && styles.chipWarn,
+                  ]}>
+                  {tryonMsg}
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.stageOverlay} pointerEvents="box-none">
+              <View style={styles.stageTextRow}>
+                {showLookAction && !hasCachedLook ? (
+                  <Btn label="Примерка" disabled={tryonBusy} onPress={() => runTryonRequest()} />
+                ) : null}
+                {showLookAction && hasCachedLook ? (
+                  <Btn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
+                ) : null}
+                {tryonFailComboKey === ck && !hasCachedLook ? (
+                  <>
+                    <Btn
+                      label="Grok"
+                      secondary
+                      onPress={() => runTryonRequest({ model: store.tryonGrokModel, bypassCache: true })}
+                    />
+                    <Btn
+                      label="Qwen"
+                      secondary
+                      onPress={() => runTryonRequest({ model: store.tryonQwenModel, bypassCache: true })}
+                    />
+                    <Btn
+                      label="Seedream"
+                      secondary
+                      onPress={() => runTryonRequest({ model: store.tryonSeedreamModel, bypassCache: true })}
+                    />
+                    <Btn label="Ещё раз" onPress={() => runTryonRequest({ bypassCache: true })} />
+                  </>
+                ) : null}
+              </View>
+              <View style={styles.stageIcons}>
+                <IconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
+                {personHash ? <IconBtn label="Кадр" icon="crop-outline" onPress={openRecrop} /> : null}
+                {personHash ? (
+                  <IconBtn
+                    label="Оригинал"
+                    icon="images-outline"
+                    onPressIn={() => setHoldOriginal(true)}
+                    onPressOut={() => setHoldOriginal(false)}
+                  />
+                ) : null}
+                {stageFocus !== '__original__' && lookCache[stageFocus] ? (
+                  <IconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
+                ) : null}
+              </View>
+            </View>
+          </View>
+
+          {/* Место под ленту луков: сами иконки живут в разворачивающемся блоке. */}
+          {hasLooksBar ? <View style={{ height: LOOKS_STRIP_H }} /> : null}
+        </View>
+
+        <Animated.View
+          style={[styles.sheetBackdrop, { opacity: backdropOpacity }]}
+          pointerEvents={showProductSheet ? 'auto' : 'none'}
+          accessibilityElementsHidden={!showProductSheet}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={dismissProductSheet}
+            accessibilityRole="button"
+            accessibilityLabel="Закрыть панель товара"
+          />
+        </Animated.View>
+
+        {!apiReachable ? (
+          <Text style={styles.apiWarn}>
+            Нет связи с API ({getApiBase()}). Запустите в корне проекта: .venv/bin/python api_app.py
+          </Text>
+        ) : !routeraiOk ? (
+          <Text style={styles.apiWarn}>
+            Нет ключа RouterAI (routerai_key.txt или ROUTERAI_API_KEY) — примерка и «Лучший кадр» не работают.
+          </Text>
+        ) : null}
+      </View>
+
+      {hasLooksBar ? (
+        <LooksExpandBlock
+          keys={stageKeys}
+          focusKey={stageFocus}
+          uriForKey={(key) => lookUri(lookCache[key])}
+          maxH={Math.max(240, height - insets.top)}
+          bottomPad={bottomInset + 4}
+          onSelectLook={(key) => {
+            const row = lookCache[key];
+            if (row) showResultRow(row, key, { selectProducts: true });
+          }}
+          onOpenLook={(key) => {
+            const row = lookCache[key];
+            if (!row) return;
+            showResultRow(row, key, { selectProducts: true });
+            setFsOrigin(null);
+            setFsOpen(true);
+          }}
+        />
+      ) : null}
+
+      <StageFullscreen
+        visible={fsOpen}
+        origin={fsOrigin}
+        width={width}
+        height={height}
+        topInset={insets.top}
+        bottomInset={bottomInset}
+        stageFocus={stageFocus}
+        currentUri={resolveMediaUrl(stageImageUri) || stageImageUri}
+        lookCache={lookCache}
+        holdUri={holdOriginalUri}
+        onHoldOriginal={setHoldOriginal}
+        onDeleteLook={() => {
+          deleteCurrentLook();
+          setFsOpen(false);
+        }}
+        onClose={() => setFsOpen(false)}
+        onCommitLook={(key) => {
+          const row = lookCache[key];
+          if (row) showResultRow(row, key, { selectProducts: true });
+        }}
+      />
+
+      <Modal visible={personPickerOpen} transparent animationType="fade">
+        <View style={styles.modalRoot}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setPersonPickerOpen(false)} />
+          <View style={styles.modalPanel}>
+          <Text style={styles.modalTitle}>Выберите фото</Text>
+          <View style={styles.personGrid}>
+            {persons.map((p) => (
+              <View key={p.person_hash} style={styles.personCell}>
+                <Pressable
+                  style={[styles.personItem, p.person_hash === personHash && styles.personCurrent]}
+                  onPress={async () => {
+                    setPersonPickerOpen(false);
+                    await activatePerson(p.person_hash);
+                  }}>
+                  <Image
+                    source={{ uri: `${personImageUrl(p.person_hash)}?v=${p.person_hash.slice(0, 8)}` }}
+                    style={styles.personThumb}
+                  />
+                  <Text style={styles.personCap}>
+                    {p.cached_combos ? `${p.cached_combos} лук.` : 'без луков'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={styles.personDel}
+                  onPress={() => {
+                    const warn = p.cached_combos
+                      ? `Удалить фото и ${p.cached_combos} лук.?`
+                      : 'Удалить фото?';
+                    Alert.alert('Удаление', warn, [
+                      { text: 'Отмена', style: 'cancel' },
+                      {
+                        text: 'Удалить',
+                        style: 'destructive',
+                        onPress: async () => {
+                          await deleteSavedPerson(p.person_hash);
+                          setPersons(await fetchPersons());
+                        },
+                      },
+                    ]);
+                  }}>
+                  <Text style={styles.personDelText}>×</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          <View style={styles.btnRow}>
+            <Btn fill label="Загрузить новое" onPress={pickNewPhoto} />
+            <Btn fill label="Закрыть" secondary onPress={() => setPersonPickerOpen(false)} />
+          </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={regenOpen} transparent animationType="fade">
+        <View style={styles.modalRoot}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setRegenOpen(false)} />
+          <View style={styles.modalPanel}>
+          <Text style={styles.modalTitle}>Перегенерировать лук</Text>
+          <TextInput
+            style={[styles.input, { minHeight: 88 }]}
+            multiline
+            placeholder="Дополнение к промпту (англ.)"
+            value={regenExtra}
+            onChangeText={setRegenExtra}
+          />
+          <View style={styles.btnRow}>
+            <Btn
+              fill
+              label="Перегенерировать"
+              onPress={() => {
+                setRegenOpen(false);
+                runTryonRequest({ bypassCache: true, promptExtra: regenExtra });
+                setRegenExtra('');
+              }}
+            />
+            <Btn fill label="Отмена" secondary onPress={() => setRegenOpen(false)} />
+          </View>
+          </View>
+        </View>
+      </Modal>
+
+      <CropModal
+        visible={cropOpen}
+        imageUrl={cropUrl}
+        sourceBlob={cropSource}
+        onClose={() => {
+          setCropOpen(false);
+          setCropUrl(null);
+          setCropSource(null);
+        }}
+        onConfirm={async (r) => {
+          setCropOpen(false);
+          try {
+            await applyCroppedUpload(r.croppedBlob, r.sourceBlob, cropIsNew, {
+              previewUri: r.previewUri,
+              sourceUri: r.sourceUri,
+            });
+          } catch (e) {
+            console.warn('primerka: crop confirm failed', e);
+            Alert.alert('Ошибка', describeError(e));
+          }
+        }}
+      />
+    </SafeAreaView>
+  );
+}
+
+type StageRect = { x: number; y: number; w: number; h: number };
+
+const productSheetEase = Easing.bezier(0.22, 0.9, 0.28, 1);
+const fsEase = Easing.bezier(0.2, 0.85, 0.22, 1);
+
+function lookUri(row?: LookCacheRow | null): string | null {
+  if (!row) return null;
+  if (row.image_url) return resolveMediaUrl(row.image_url);
+  if (row.image_base64) return `data:image/jpeg;base64,${row.image_base64}`;
+  return null;
+}
+
+function sortedLookKeys(cache: Record<string, LookCacheRow>): string[] {
+  return Object.keys(cache)
+    .filter((k) => !!lookUri(cache[k]))
+    .sort();
+}
+
+function StageFullscreen({
+  visible,
+  origin,
+  width,
+  height,
+  topInset,
+  bottomInset,
+  stageFocus,
+  currentUri,
+  lookCache,
+  holdUri,
+  onHoldOriginal,
+  onDeleteLook,
+  onClose,
+  onCommitLook,
+}: {
+  visible: boolean;
+  origin: StageRect | null;
+  width: number;
+  height: number;
+  topInset: number;
+  bottomInset: number;
+  stageFocus: string;
+  currentUri: string | null;
+  lookCache: Record<string, LookCacheRow>;
+  holdUri: string | null;
+  onHoldOriginal: (active: boolean) => void;
+  onDeleteLook: () => void;
+  onClose: () => void;
+  onCommitLook: (key: string) => void;
+}) {
+  const zoomX = useRef(new Animated.Value(1)).current;
+  const zoomY = useRef(new Animated.Value(1)).current;
+  const zoomTx = useRef(new Animated.Value(0)).current;
+  const zoomTy = useRef(new Animated.Value(0)).current;
+  const wasVisible = useRef(false);
+  const [holding, setHolding] = useState(false);
+  const pinchScale = useSharedValue(1);
+  const pinchSaved = useSharedValue(1);
+  const pinchX = useSharedValue(0);
+  const pinchY = useSharedValue(0);
+  const pinchSavedX = useSharedValue(0);
+  const pinchSavedY = useSharedValue(0);
+  const pinching = useSharedValue(false);
+  const keys = useMemo(() => sortedLookKeys(lookCache), [lookCache]);
+  const focusKey = keys.includes(stageFocus) ? stageFocus : keys[0] ?? '';
+
+  const strip = useLookStripPager({
+    keys,
+    focusKey,
+    width,
+    onCommitKey: onCommitLook,
+  });
+
+  const resetPinch = useCallback(() => {
+    pinchScale.value = 1;
+    pinchSaved.value = 1;
+    pinchX.value = 0;
+    pinchY.value = 0;
+    pinchSavedX.value = 0;
+    pinchSavedY.value = 0;
+    pinching.value = false;
+  }, [pinchSaved, pinchSavedX, pinchSavedY, pinchScale, pinchX, pinchY, pinching]);
+
+  useLayoutEffect(() => {
+    if (visible && !wasVisible.current) {
+      resetPinch();
+    }
+    wasVisible.current = visible;
+  }, [visible, resetPinch]);
+
+  const placeAtOrigin = useCallback(
+    (rect: StageRect) => {
+      const sx = rect.w / width;
+      const sy = rect.h / height;
+      const dx = rect.x + rect.w / 2 - width / 2;
+      const dy = rect.y + rect.h / 2 - height / 2;
+      zoomX.setValue(sx);
+      zoomY.setValue(sy);
+      zoomTx.setValue(dx);
+      zoomTy.setValue(dy);
+      return { sx, sy, dx, dy };
+    },
+    [height, width, zoomTx, zoomTy, zoomX, zoomY],
+  );
+
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (!origin) {
+      // Открытие без стартового прямоугольника (например, из галереи):
+      // сбрасываем зум в нейтраль — иначе остаются масштабы прошлой
+      // анимации и изображение открывается в неправильных пропорциях.
+      zoomX.setValue(1);
+      zoomY.setValue(1);
+      zoomTx.setValue(0);
+      zoomTy.setValue(0);
+      return;
+    }
+    placeAtOrigin(origin);
+    Animated.parallel([
+      Animated.timing(zoomX, { toValue: 1, duration: 360, easing: fsEase, useNativeDriver: true }),
+      Animated.timing(zoomY, { toValue: 1, duration: 360, easing: fsEase, useNativeDriver: true }),
+      Animated.timing(zoomTx, { toValue: 0, duration: 360, easing: fsEase, useNativeDriver: true }),
+      Animated.timing(zoomTy, { toValue: 0, duration: 360, easing: fsEase, useNativeDriver: true }),
+    ]).start();
+  }, [visible, origin, placeAtOrigin, zoomTx, zoomTy, zoomX, zoomY]);
+
+  const closeAnimated = useCallback(() => {
+    resetPinch();
+    if (!origin) {
+      onClose();
+      return;
+    }
+    const sx = origin.w / width;
+    const sy = origin.h / height;
+    const dx = origin.x + origin.w / 2 - width / 2;
+    const dy = origin.y + origin.h / 2 - height / 2;
+    Animated.parallel([
+      Animated.timing(zoomX, { toValue: sx, duration: 280, easing: fsEase, useNativeDriver: true }),
+      Animated.timing(zoomY, { toValue: sy, duration: 280, easing: fsEase, useNativeDriver: true }),
+      Animated.timing(zoomTx, { toValue: dx, duration: 280, easing: fsEase, useNativeDriver: true }),
+      Animated.timing(zoomTy, { toValue: dy, duration: 280, easing: fsEase, useNativeDriver: true }),
+    ]).start(() => onClose());
+  }, [height, onClose, origin, resetPinch, width, zoomTx, zoomTy, zoomX, zoomY]);
+
+  const onDrag = useCallback(
+    (dx: number) => {
+      strip.onPan(dx);
+    },
+    [strip],
+  );
+
+  const onDragEnd = useCallback(
+    (dx: number, dy: number) => {
+      strip.onPanEnd(dx, dy);
+    },
+    [strip],
+  );
+
+  const pinchStyle = useAnimatedStyle(() => ({
+    flex: 1,
+    transform: [{ translateX: pinchX.value }, { translateY: pinchY.value }, { scale: pinchScale.value }],
+  }));
+
+  const gesture = useMemo(() => {
+    const pinch = Gesture.Pinch()
+      .onBegin(() => {
+        pinching.value = true;
+      })
+      .onUpdate((e) => {
+        pinchScale.value = Math.min(5, Math.max(1, pinchSaved.value * e.scale));
+      })
+      .onEnd(() => {
+        if (pinchScale.value <= 1.05) {
+          pinchScale.value = 1;
+          pinchX.value = 0;
+          pinchY.value = 0;
+          pinchSaved.value = 1;
+          pinchSavedX.value = 0;
+          pinchSavedY.value = 0;
+        } else {
+          pinchSaved.value = pinchScale.value;
+        }
+      })
+      .onFinalize(() => {
+        pinching.value = false;
+      });
+    const pan = Gesture.Pan()
+      .maxPointers(1)
+      .onUpdate((e) => {
+        if (pinching.value || pinchScale.value > 1.05) {
+          pinchX.value = pinchSavedX.value + e.translationX;
+          pinchY.value = pinchSavedY.value + e.translationY;
+          return;
+        }
+        runOnJS(onDrag)(e.translationX);
+      })
+      .onEnd((e) => {
+        if (pinchScale.value > 1.05) {
+          pinchSavedX.value = pinchX.value;
+          pinchSavedY.value = pinchY.value;
+          return;
+        }
+        runOnJS(onDragEnd)(e.translationX, e.translationY);
+      });
+    const tap = Gesture.Tap()
+      .maxDistance(14)
+      .onEnd(() => {
+        if (pinchScale.value > 1.05) {
+          pinchScale.value = 1;
+          pinchX.value = 0;
+          pinchY.value = 0;
+          pinchSaved.value = 1;
+          pinchSavedX.value = 0;
+          pinchSavedY.value = 0;
+          return;
+        }
+        runOnJS(closeAnimated)();
+      });
+    return Gesture.Simultaneous(pinch, Gesture.Exclusive(pan, tap));
+  }, [
+    closeAnimated,
+    onDrag,
+    onDragEnd,
+    pinchSaved,
+    pinchSavedX,
+    pinchSavedY,
+    pinchScale,
+    pinchX,
+    pinchY,
+    pinching,
+  ]);
+
+  if (!currentUri) return null;
+
+  return (
+    <Modal visible={visible} animationType="none" statusBarTranslucent onRequestClose={closeAnimated}>
+      <GestureHandlerRootView style={styles.fsRoot}>
+        <GestureDetector gesture={gesture}>
+          <View style={styles.fsRoot}>
+        <Animated.View
+          style={{
+            flex: 1,
+            transform: [{ scaleX: zoomX }, { scaleY: zoomY }, { translateX: zoomTx }, { translateY: zoomTy }],
+          }}>
+          <Reanimated.View style={pinchStyle}>
+            {keys.length ? (
+              <LookStripRow
+                stripKeys={strip.stripKeys}
+                width={width}
+                height={height}
+                drag={strip.drag}
+                uriForKey={(key) => lookUri(lookCache[key])}
+              />
+            ) : (
+              <Image
+                source={{ uri: resolveMediaUrl(currentUri) || currentUri }}
+                style={{ width, height }}
+                contentFit="contain"
+              />
+            )}
+          </Reanimated.View>
+        </Animated.View>
+        {/* <Text style={[styles.fsHint, { top: topInset + 8 }]} pointerEvents="none">
+          {strip.looped
+            ? 'Свайп — луки по кругу · щипок — масштаб · нажмите — выход'
+            : 'Щипок — масштаб · нажмите — выход'}
+        </Text> */}
+          </View>
+        </GestureDetector>
+        {holding && holdUri ? (
+          <Image
+            source={{ uri: holdUri }}
+            style={StyleSheet.absoluteFill}
+            contentFit="contain"
+            pointerEvents="none"
+          />
+        ) : null}
+        <View
+          style={[styles.fsButtons, { bottom: Math.max(28, bottomInset + 16) }]}
+          pointerEvents="box-none">
+          {holdUri ? (
+            <IconBtn
+              label="Оригинал"
+              icon="images-outline"
+              onPressIn={() => {
+                setHolding(true);
+                onHoldOriginal(true);
+              }}
+              onPressOut={() => {
+                setHolding(false);
+                onHoldOriginal(false);
+              }}
+            />
+          ) : null}
+          <IconBtn
+            label="Удалить лук"
+            icon="trash-outline"
+            danger
+            onPress={() => {
+              setHolding(false);
+              onHoldOriginal(false);
+              onDeleteLook();
+            }}
+          />
+        </View>
+      </GestureHandlerRootView>
+    </Modal>
+  );
+}
+
+function IconBtn({
+  icon,
+  label,
+  onPress,
+  onPressIn,
+  onPressOut,
+  danger,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress?: () => void;
+  onPressIn?: () => void;
+  onPressOut?: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      onPress={onPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      style={({ pressed }) => [styles.iconBtn, danger && styles.iconBtnDanger, pressed && { opacity: 0.8 }]}>
+      <Ionicons name={icon} size={22} color="#fafafa" />
+    </Pressable>
+  );
+}
+
+function Btn({
+  label,
+  onPress,
+  secondary,
+  danger,
+  disabled,
+  fill,
+}: {
+  label: string;
+  onPress: () => void;
+  secondary?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  fill?: boolean;
+}) {
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.btn,
+        fill && styles.btnFill,
+        secondary && styles.btnSecondary,
+        danger && styles.btnDanger,
+        disabled && styles.btnDisabled,
+        pressed && { opacity: 0.85 },
+      ]}>
+      <Text
+        style={[
+          styles.btnText,
+          secondary && styles.btnTextSecondary,
+          danger && styles.btnDangerText,
+        ]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const font = { fontFamily: primerkaFontFamily };
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: primerkaColors.pageBg },
+  boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  page: {
+    flex: 1,
+    alignSelf: 'center',
+    width: '100%',
+    paddingHorizontal: 4,
+    paddingBottom: 4,
+    gap: 4,
+    minHeight: 0,
+    position: 'relative',
+  },
+  productsChrome: {
+    flexGrow: 0,
+    flexShrink: 0,
+    position: 'relative',
+    zIndex: 80,
+    overflow: 'visible',
+  },
+  sheetBackdrop: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 40,
+    backgroundColor: 'rgba(24, 24, 27, 0.32)',
+  },
+  productUnified: {
+    position: 'relative',
+    zIndex: 2,
+  },
+  productUnifiedOpen: {
+    backgroundColor: primerkaColors.surface,
+  },
+  productSheetWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '100%',
+    marginTop: -1,
+    overflow: 'hidden',
+    backgroundColor: primerkaColors.surface,
+    borderTopWidth: 0,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    zIndex: 3,
+  },
+  productSheetWrapOpen: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: primerkaColors.border,
+    borderBottomLeftRadius: primerkaLayout.radius,
+    borderBottomRightRadius: primerkaLayout.radius,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 20,
+  },
+  productSheetScroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 12,
+  },
+  card: {
+    backgroundColor: primerkaColors.surface,
+    borderRadius: primerkaLayout.radius,
+    borderWidth: 1,
+    borderColor: primerkaColors.border,
+    paddingTop: 6,
+    paddingBottom: 6,
+    paddingHorizontal: 8,
+  },
+  cardOpen: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderBottomWidth: 0,
+    zIndex: 2,
+  },
+  strip: {
+    flexGrow: 0,
+    flexShrink: 0,
+    height: primerkaLayout.stripSize + 4,
+  },
+  stripContent: { alignItems: 'center', paddingVertical: 2 },
+  stripItem: { marginRight: 6, position: 'relative' },
+  stripActive: {},
+  stripInLook: {},
+  stripFrame: {
+    width: primerkaLayout.stripSize,
+    height: primerkaLayout.stripSize,
+    borderRadius: primerkaLayout.radius,
+    borderWidth: 2,
+    borderColor: primerkaColors.border,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f4f4f5',
+  },
+  stripFrameActive: {
+    borderColor: primerkaColors.accent,
+  },
+  stripFrameInLook: {
+    borderColor: primerkaColors.lookGreen,
+  },
+  stripImg: { width: '100%', height: '100%' },
+  stripAdd: { fontSize: 32, color: '#52525b', fontWeight: '300', ...font },
+  badge: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    zIndex: 2,
+    width: primerkaLayout.badgeSize,
+    height: primerkaLayout.badgeSize,
+    borderRadius: primerkaLayout.badgeSize / 2,
+    borderWidth: 1.5,
+    borderColor: primerkaColors.lookGreen,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeOn: { backgroundColor: primerkaColors.lookGreen, borderColor: '#fff' },
+  badgeText: { fontSize: 11, color: 'transparent', ...font },
+  badgeTextOn: { color: '#fff', fontWeight: '700' },
+  slotWarn: {
+    marginTop: 6,
+    padding: 8,
+    fontSize: 13,
+    color: primerkaColors.warn,
+    backgroundColor: primerkaColors.warnBg,
+    borderWidth: 1,
+    borderColor: primerkaColors.warnBorder,
+    borderRadius: 8,
+    ...font,
+  },
+  detail: { paddingBottom: 4 },
+  detailTitle: { fontSize: 15, fontWeight: '600', marginBottom: 6, color: primerkaColors.text, ...font },
+  meta: { fontSize: 13, color: primerkaColors.chipMeta, lineHeight: 18, ...font },
+  input: {
+    borderWidth: 1,
+    borderColor: primerkaColors.border,
+    borderRadius: primerkaLayout.fieldRadius,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    fontSize: 15,
+    fontWeight: '500',
+    backgroundColor: '#fafafa',
+    color: primerkaColors.text,
+    ...font,
+  },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  btnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'stretch',
+    width: '100%',
+    marginTop: 6,
+  },
+  addManualToggle: {
+    width: '100%',
+    marginTop: 8,
+  },
+  manualBlock: { marginTop: 10, gap: 8 },
+  manualPreview: {
+    width: 88,
+    height: 88,
+    borderRadius: primerkaLayout.radius,
+    alignSelf: 'flex-start',
+    backgroundColor: '#f4f4f5',
+  },
+  gallery: { marginVertical: 8, marginHorizontal: 8, overflow: 'hidden' },
+  thumb: {
+    width: 72,
+    height: 72,
+    borderRadius: 6,
+    marginRight: 8,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    backgroundColor: '#fafafa',
+    overflow: 'hidden',
+  },
+  thumbImg: { width: '100%', height: '100%' },
+  thumbSelected: { borderColor: primerkaColors.accent },
+  thumbBest: { borderColor: primerkaColors.lookGreen },
+  tryonSection: {
+    flex: 1,
+    minHeight: 0,
+    zIndex: 1,
+    backgroundColor: primerkaColors.surface,
+    borderRadius: primerkaLayout.radius,
+    borderWidth: 1,
+    borderColor: primerkaColors.border,
+    padding: 4,
+    overflow: 'hidden',
+    flexDirection: 'column',
+  },
+  stage: {
+    flex: 1,
+    minHeight: 240,
+    backgroundColor: primerkaColors.stageBg,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  stageImg: { ...StyleSheet.absoluteFill },
+  placeholderWrap: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholder: { color: primerkaColors.placeholder, fontSize: 14, ...font },
+  stageBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  stageMsg: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    bottom: 64,
+  },
+  stageOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+    paddingTop: 28,
+    gap: 8,
+  },
+  stageTextRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  stageIcons: {
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+    alignItems: 'center',
+    width: '100%',
+  },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(24,24,27,0.42)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  iconBtnDanger: {
+    backgroundColor: 'rgba(185,28,28,0.38)',
+    borderColor: 'rgba(254,202,202,0.35)',
+  },
+  comboInfo: { color: '#fafafa', fontSize: 13, fontWeight: '600', ...font },
+  chip: {
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    fontSize: 13,
+    maxWidth: '100%',
+    ...font,
+  },
+  chipErr: { color: primerkaColors.danger },
+  chipWarn: { color: primerkaColors.warn },
+  chipsScroll: { flexGrow: 0, flexShrink: 0, marginTop: 4, maxHeight: 76 },
+  chipsScrollContent: { alignItems: 'center', paddingVertical: 2 },
+  cacheChip: {
+    padding: 2,
+    marginRight: 6,
+    borderRadius: primerkaLayout.radiusChip,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    backgroundColor: '#f4f4f5',
+  },
+  cacheChipHit: { borderColor: primerkaColors.lookGreen, backgroundColor: '#ecfdf5' },
+  chipImg: { width: 48, height: 48, borderRadius: 6 },
+  btn: {
+    backgroundColor: primerkaColors.primary,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: primerkaLayout.btnRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnFill: { flex: 1, minWidth: 0 },
+  btnSecondary: { backgroundColor: primerkaColors.secondary },
+  btnDanger: { backgroundColor: primerkaColors.dangerBg },
+  btnDisabled: { opacity: 0.45 },
+  btnText: { color: primerkaColors.primaryFg, fontSize: 14, fontWeight: '600', ...font },
+  btnTextSecondary: { color: primerkaColors.secondaryFg },
+  btnDangerText: { color: primerkaColors.danger },
+  modalRoot: { flex: 1, justifyContent: 'center', padding: 20 },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  modalPanel: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 16,
+    maxHeight: '85%',
+    zIndex: 2,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '600', marginBottom: 12, ...font },
+  personGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  personCell: { position: 'relative', width: 88 },
+  personItem: {
+    borderWidth: 2,
+    borderColor: primerkaColors.border,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  personCurrent: { borderColor: primerkaColors.accent },
+  personThumb: { width: '100%', aspectRatio: 3 / 4 },
+  personCap: {
+    fontSize: 10,
+    color: primerkaColors.textSecondary,
+    textAlign: 'center',
+    padding: 4,
+    ...font,
+  },
+  personDel: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  personDelText: { color: '#fff', fontSize: 16, lineHeight: 18 },
+  apiWarn: {
+    flexShrink: 0,
+    textAlign: 'center',
+    color: primerkaColors.danger,
+    fontSize: 12,
+    padding: 4,
+    ...font,
+  },
+  fsRoot: { flex: 1, backgroundColor: '#000' },
+  fsTrack: { flex: 1 },
+  fsSlide: { position: 'absolute', top: 0 },
+  fsHint: {
+    position: 'absolute',
+    right: 10,
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    overflow: 'hidden',
+    ...font,
+  },
+  fsButtons: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 18,
+  },
+});

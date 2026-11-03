@@ -1,0 +1,561 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  interpolateColor,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
+
+import { slotLabelRu } from '@/lib/garment';
+import type { Product } from '@/lib/types';
+import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
+
+export const PRODUCTS_GRID_COLUMNS = 3;
+
+// Лента: плитка 88 + зазор 6.
+const TILE = primerkaLayout.stripSize;
+const TILE_GAP = 6;
+const PITCH = TILE + TILE_GAP;
+const STRIP_X = 13;
+const STRIP_TOP = 7;
+
+export const PRODUCTS_STRIP_H = TILE;
+const REST_H = STRIP_TOP + TILE;
+
+// Плитка развёрнутого вида.
+const GRID_PAD = 10;
+const GRID_GAP = 8;
+const SECTION_TITLE_H = 20;
+const SECTION_TITLE_GAP = 6;
+const SECTION_GAP = 14;
+const FOOTER_H = 52;
+
+const CATEGORY_ORDER = [
+  'top',
+  'bottom',
+  'dress',
+  'outerwear',
+  'underwear',
+  'shoes',
+  'head',
+  'bag',
+  'accessory',
+  'other',
+];
+
+const MODE_NONE = 0;
+const MODE_PROGRESS = 1;
+const MODE_SCROLL_X = 2;
+const MODE_SCROLL_Y = 3;
+
+type Cell = { x: number; y: number };
+type SectionTitle = { slot: string; label: string; count: number; y: number };
+
+type Props = {
+  visible: boolean;
+  products: Product[];
+  lookSelected: string[];
+  activeUid: string | null;
+  slotOf: (uid: string) => string;
+  uriFor: (uid: string) => string | null;
+  maxH: number;
+  topInset: number;
+  bottomPad: number;
+  onOpenProduct: (uid: string) => void;
+  onToggleLook: (uid: string) => void;
+  onAddProduct: () => void;
+  onOpenChange: (open: boolean) => void;
+};
+
+/**
+ * Галерея товаров: свайп ВНИЗ от ленты разворачивает блок вниз, плитки летят
+ * в просчитанную заранее сетку с секциями категорий. Учитывает SafeArea (top/bottom),
+ * имеет футер для сворачивания.
+ */
+export function ProductsExpandBlock({
+  visible,
+  products,
+  lookSelected,
+  activeUid,
+  slotOf,
+  uriFor,
+  maxH,
+  topInset,
+  bottomPad,
+  onOpenProduct,
+  onToggleLook,
+  onAddProduct,
+  onOpenChange,
+}: Props) {
+  const { width: winW } = useWindowDimensions();
+  const openChangeRef = useRef(onOpenChange);
+  openChangeRef.current = onOpenChange;
+  const fireOpenChange = useRef((open: boolean) => {
+    openChangeRef.current(open);
+  }).current;
+
+  const progress = useSharedValue(0);
+  const scrollX = useSharedValue(0);
+  const scrollY = useSharedValue(0);
+  const mode = useSharedValue(MODE_NONE);
+  const startP = useSharedValue(0);
+  const startX = useSharedValue(0);
+  const startY = useSharedValue(0);
+  const travel = useSharedValue(1);
+  const maxX = useSharedValue(0);
+  const maxY = useSharedValue(0);
+  const count = useSharedValue(0);
+
+  // Футер фиксированной высоты: под ним уходит safe-area, поэтому он прилипает
+  // к нижней грани экрана, а контент остаётся над home-индикатором.
+  const footerPad = Math.max(12, bottomPad);
+  const footerH = FOOTER_H + footerPad;
+
+  const plan = useMemo(() => {
+    const cell = Math.max(
+      64,
+      Math.floor(
+        (winW - GRID_PAD * 2 - GRID_GAP * (PRODUCTS_GRID_COLUMNS - 1)) / PRODUCTS_GRID_COLUMNS,
+      ),
+    );
+    const bySlot = new Map<string, Product[]>();
+    for (const p of products) {
+      const slot = slotOf(p.uid) || 'other';
+      const list = bySlot.get(slot);
+      if (list) list.push(p);
+      else bySlot.set(slot, [p]);
+    }
+    const rank = (slot: string) => {
+      const i = CATEGORY_ORDER.indexOf(slot);
+      return i < 0 ? CATEGORY_ORDER.length : i;
+    };
+    const ordered = [...bySlot.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+
+    const cells = new Map<string, Cell>();
+    const titles: SectionTitle[] = [];
+    let y = GRID_PAD;
+    for (const [slot, list] of ordered) {
+      titles.push({ slot, label: slotLabelRu(slot), count: list.length, y });
+      y += SECTION_TITLE_H + SECTION_TITLE_GAP;
+      list.forEach((p, i) => {
+        const col = i % PRODUCTS_GRID_COLUMNS;
+        const row = Math.floor(i / PRODUCTS_GRID_COLUMNS);
+        cells.set(p.uid, {
+          x: GRID_PAD + col * (cell + GRID_GAP),
+          y: y + row * (cell + GRID_GAP),
+        });
+      });
+      const rows = Math.ceil(list.length / PRODUCTS_GRID_COLUMNS);
+      y += rows * (cell + GRID_GAP) + SECTION_GAP;
+    }
+    const contentH = Math.max(REST_H, y - SECTION_GAP + GRID_PAD + footerH);
+    return { cell, cells, titles, contentH };
+  }, [products, slotOf, winW, footerH]);
+
+  useEffect(() => {
+    travel.value = Math.max(1, maxH - REST_H);
+    count.value = products.length;
+    maxX.value = Math.max(0, STRIP_X + products.length * PITCH + TILE + 8 - winW);
+    maxY.value = Math.max(0, plan.contentH - maxH);
+  }, [products.length, plan.contentH, winW, maxH, travel, maxX, maxY, count]);
+
+  const newestUid = products[0]?.uid ?? '';
+  useEffect(() => {
+    if (progress.value > 0.02) return;
+    const idx = products.findIndex((p) => p.uid === (activeUid ?? newestUid));
+    if (idx < 0) return;
+    scrollX.value = Math.min(
+      Math.max(0, STRIP_X + (idx + 1) * PITCH + TILE / 2 - winW / 3),
+      maxX.value,
+    );
+  }, [activeUid, newestUid, winW, progress, scrollX, maxX, products]);
+
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(8)
+        .onStart(() => {
+          startP.value = progress.value;
+          startX.value = scrollX.value;
+          startY.value = scrollY.value;
+          mode.value = MODE_NONE;
+        })
+        .onUpdate((e) => {
+          if (mode.value === MODE_NONE) {
+            const dx = e.translationX;
+            const dy = e.translationY;
+            if (startP.value > 0.98) {
+              mode.value = MODE_SCROLL_Y;
+            } else if (startP.value > 0.02) {
+              mode.value = MODE_PROGRESS;
+            } else if (Math.abs(dx) > Math.abs(dy)) {
+              mode.value = MODE_SCROLL_X;
+            } else if (dy > 8 && count.value > 0) {
+              mode.value = MODE_PROGRESS;
+              runOnJS(fireOpenChange)(true);
+            } else {
+              return;
+            }
+          }
+          if (mode.value === MODE_PROGRESS) {
+            const t = startP.value + e.translationY / travel.value;
+            progress.value = Math.min(1, Math.max(0, t));
+          } else if (mode.value === MODE_SCROLL_X) {
+            scrollX.value = Math.min(maxX.value, Math.max(0, startX.value - e.translationX));
+          } else {
+            scrollY.value = Math.min(maxY.value, Math.max(0, startY.value - e.translationY));
+          }
+        })
+        .onEnd((e) => {
+          if (mode.value === MODE_PROGRESS) {
+            const v = e.velocityY;
+            const open = v < -400 ? false : v > 400 ? true : progress.value > 0.5;
+            progress.value = withSpring(open ? 1 : 0, {
+              velocity: e.velocityY / Math.max(1, travel.value),
+              stiffness: 180,
+              damping: 24,
+              mass: 0.9,
+            });
+            runOnJS(fireOpenChange)(open);
+          }
+          mode.value = MODE_NONE;
+        })
+        .onFinalize(() => {
+          mode.value = MODE_NONE;
+        }),
+    [
+      progress,
+      scrollX,
+      scrollY,
+      mode,
+      startP,
+      startX,
+      startY,
+      travel,
+      maxX,
+      maxY,
+      count,
+      fireOpenChange,
+    ],
+  );
+
+  const blockStyle = useAnimatedStyle(() => ({
+    height: interpolate(
+      progress.value,
+      [0, 1],
+      [REST_H, Math.max(maxH, REST_H + 1)],
+      Extrapolation.CLAMP,
+    ),
+    backgroundColor: interpolateColor(
+      progress.value,
+      [0, 0.25],
+      ['rgba(244,244,245,0)', primerkaColors.pageBg],
+    ),
+  }));
+
+  const wrapStyle = useAnimatedStyle(() => ({
+    // Лента прокручивается только в свёрнутом виде (множитель progress - 1),
+    // сетка — только в развёрнутом (множитель progress): иначе на progress = 1
+    // вертикальный сдвиг обнулялся и сетка «не скроллилась».
+    transform: [
+      { translateX: scrollX.value * (progress.value - 1) },
+      { translateY: -scrollY.value * progress.value },
+    ],
+  }));
+
+  const footerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.55, 0.9], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const collapse = useCallback(() => {
+    progress.value = withSpring(0, { stiffness: 180, damping: 24, mass: 0.9 });
+    fireOpenChange(false);
+  }, [progress, fireOpenChange]);
+
+  const plusStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.15], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  const titleStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.45, 0.85], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  if (!visible) return null;
+
+  return (
+    <Animated.View style={[styles.block, { top: topInset }, blockStyle]}>
+      <GestureDetector gesture={pan}>
+        <View style={styles.fill}>
+          <Animated.View style={[styles.items, wrapStyle]}>
+            <Animated.View
+              style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }, plusStyle]}>
+              <Pressable
+                style={styles.plusTile}
+                onPress={onAddProduct}
+                accessibilityRole="button"
+                accessibilityLabel="Добавить товар">
+                <Text style={styles.plusText}>+</Text>
+              </Pressable>
+            </Animated.View>
+
+            {products.map((p, i) => {
+              const target = plan.cells.get(p.uid);
+              if (!target) return null;
+              return (
+                <FlyTile
+                  key={p.uid}
+                  index={i}
+                  progress={progress}
+                  cell={plan.cell}
+                  target={target}
+                  uri={uriFor(p.uid)}
+                  lookIndex={lookSelected.indexOf(p.uid)}
+                  active={p.uid === activeUid}
+                  onOpen={() => {
+                    // Тап в развороте сначала сворачивает галерею, чтобы открытая
+                    // карточка товара не оказалась под ней.
+                    if (progress.value > 0.5) collapse();
+                    onOpenProduct(p.uid);
+                  }}
+                  onToggle={() => onToggleLook(p.uid)}
+                />
+              );
+            })}
+
+            <Animated.View style={[styles.titles, titleStyle]} pointerEvents="none">
+              {plan.titles.map((t) => (
+                <View key={t.slot} style={[styles.titleRow, { top: t.y }]}>
+                  <Text style={styles.titleText}>{t.label}</Text>
+                  <Text style={styles.titleCount}>{t.count}</Text>
+                </View>
+              ))}
+            </Animated.View>
+          </Animated.View>
+
+          <Animated.View
+            style={[styles.footerWrap, { height: footerH }, footerStyle]}
+            pointerEvents="box-none">
+            <View style={styles.footerBar} pointerEvents="none" />
+            <Pressable
+              style={[styles.footerRow, { height: footerH, paddingBottom: footerPad }]}
+              onPress={collapse}
+              accessibilityRole="button"
+              accessibilityLabel="Свернуть галерею товаров">
+              <Text style={styles.footerTitle}>Товары · {products.length}</Text>
+              <View style={styles.closeBtn}>
+                <Ionicons name="chevron-up" size={24} color={primerkaColors.text} />
+              </View>
+            </Pressable>
+          </Animated.View>
+        </View>
+      </GestureDetector>
+    </Animated.View>
+  );
+}
+
+function FlyTile({
+  index,
+  progress,
+  cell,
+  target,
+  uri,
+  lookIndex,
+  active,
+  onOpen,
+  onToggle,
+}: {
+  index: number;
+  progress: SharedValue<number>;
+  cell: number;
+  target: Cell;
+  uri: string | null;
+  lookIndex: number;
+  active: boolean;
+  onOpen: () => void;
+  onToggle: () => void;
+}) {
+  const stripX = STRIP_X + (index + 1) * PITCH;
+  const scale0 = TILE / cell;
+  const adj = (cell - TILE) / 2;
+  const dx = stripX - target.x - adj;
+  const dy = STRIP_TOP - target.y - adj;
+  const s = Math.min(index * 0.03, 0.34);
+  const e = Math.min(Math.max(0.86, s + 0.34), 1);
+
+  const flyStyle = useAnimatedStyle(() => {
+    const t = interpolate(progress.value, [s, e], [0, 1], Extrapolation.CLAMP);
+    const inv = 1 - t;
+    return {
+      transform: [
+        { translateX: dx * inv },
+        // Вертикальный скролл сетки в покое равен нулю, поэтому компенсация
+        // не нужна: плитка возвращается ровно в ячейку ленты.
+        { translateY: dy * inv },
+        { scale: scale0 + (1 - scale0) * t },
+      ],
+    };
+  });
+
+  const k = cell / TILE;
+  const badge = Math.round(primerkaLayout.badgeSize * k);
+  const badgeOff = Math.round(5 * k);
+  const inLook = lookIndex >= 0;
+
+  return (
+    <Animated.View style={[styles.cell, { left: target.x, top: target.y, width: cell, height: cell }, flyStyle]}>
+      <Pressable
+        style={[styles.tile, active && styles.tileActive, inLook && !active && styles.tileInLook]}
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel="Открыть товар">
+        {uri ? (
+          <Image source={{ uri }} style={styles.tileImg} contentFit="cover" />
+        ) : (
+          <Text style={styles.tileEmpty}>?</Text>
+        )}
+      </Pressable>
+      <Pressable
+        style={[
+          styles.badge,
+          {
+            top: badgeOff,
+            right: badgeOff,
+            width: badge,
+            height: badge,
+            borderRadius: badge / 2,
+          },
+          inLook && styles.badgeOn,
+        ]}
+        hitSlop={6}
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityLabel={inLook ? 'Убрать товар из лука' : 'Добавить товар в лук'}>
+        <Text style={[styles.badgeText, inLook && styles.badgeTextOn]}>
+          {inLook ? String(lookIndex + 1) : ''}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  block: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 100,
+    overflow: 'hidden',
+  },
+  fill: { flex: 1 },
+  items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
+  plusWrap: { position: 'absolute' },
+  plusTile: {
+    width: TILE,
+    height: TILE,
+    borderRadius: primerkaLayout.radius,
+    borderWidth: 2,
+    borderColor: primerkaColors.border,
+    backgroundColor: '#f4f4f5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  plusText: { fontSize: 32, color: '#52525b', fontWeight: '300' },
+  cell: { position: 'absolute' },
+  tile: {
+    width: '100%',
+    height: '100%',
+    borderRadius: primerkaLayout.radius,
+    borderWidth: 2,
+    borderColor: primerkaColors.border,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f4f4f5',
+  },
+  tileActive: { borderColor: primerkaColors.accent },
+  tileInLook: { borderColor: primerkaColors.lookGreen },
+  tileImg: { width: '100%', height: '100%' },
+  tileEmpty: { fontSize: 20, color: '#52525b' },
+  badge: {
+    position: 'absolute',
+    borderWidth: 1.5,
+    borderColor: primerkaColors.lookGreen,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeOn: { backgroundColor: primerkaColors.lookGreen, borderColor: '#fff' },
+  badgeText: { fontSize: 11, color: 'transparent', fontWeight: '700' },
+  badgeTextOn: { color: '#fff' },
+  titles: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  titleRow: {
+    position: 'absolute',
+    left: GRID_PAD + 2,
+    right: GRID_PAD,
+    height: SECTION_TITLE_H,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  titleText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: primerkaColors.textSecondary,
+  },
+  titleCount: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 11,
+    color: primerkaColors.placeholder,
+  },
+  footerWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  // Матовая полоса футера. Liquid glass здесь не применяем осознанно: библиотека
+// снимает самый большой ImageView экрана и сэмплирует его по смещению вью, а футер
+// лежит вне той картинки — смещение зажимается в крайние пиксели и полоса выходит
+// плоской. Эффект даём кнопкам поверх кадра (см. glass-button.tsx).
+  footerBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(244,244,245,0.97)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(0,0,0,0.1)',
+  },
+  footerRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+  },
+  footerTitle: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 16,
+    fontWeight: '600',
+    color: primerkaColors.text,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

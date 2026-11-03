@@ -1,0 +1,73 @@
+import * as Linking from 'expo-linking';
+import { useShareIntentContext } from 'expo-share-intent';
+import { useCallback, useEffect, useRef } from 'react';
+import { Alert } from 'react-native';
+
+import { extractWildberriesProductUrl } from '@/lib/wb-url';
+import { usePrimerkaStore } from '@/store/primerka-store';
+
+/** Обработка «Поделиться» из WB и открытия ссылок catalog/*. */
+export function useIncomingWbProduct() {
+  const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntentContext();
+  const resolveNewProduct = usePrimerkaStore((s) => s.resolveNewProduct);
+  const hydrated = usePrimerkaStore((s) => s.hydrated);
+  const busy = useRef(false);
+  const lastUrl = useRef<string | null>(null);
+
+  const handleUrl = useCallback(
+    async (raw: string | null | undefined, fromShare = false) => {
+      const url = extractWildberriesProductUrl(raw);
+      if (!url) {
+        if (fromShare && raw?.trim()) {
+          Alert.alert(
+            'Не та ссылка',
+            'Сейчас из «Поделиться» принимаем только товары Wildberries (ссылка на catalog/…).',
+          );
+        }
+        return false;
+      }
+      if (url === lastUrl.current) return true;
+      if (busy.current) return true;
+      busy.current = true;
+      lastUrl.current = url;
+      try {
+        await resolveNewProduct(url);
+        return true;
+      } catch (e) {
+        Alert.alert('Товар', e instanceof Error ? e.message : String(e));
+        return false;
+      } finally {
+        busy.current = false;
+      }
+    },
+    [resolveNewProduct],
+  );
+
+  useEffect(() => {
+    if (error) {
+      Alert.alert('Поделиться', String(error));
+    }
+  }, [error]);
+
+  useEffect(() => {
+    if (!hydrated || !hasShareIntent) return;
+    const payload = shareIntent?.webUrl || shareIntent?.text || '';
+    void (async () => {
+      const ok = await handleUrl(payload, true);
+      resetShareIntent();
+      if (!ok && !extractWildberriesProductUrl(payload) && payload.trim()) {
+        /* alert already shown */
+      }
+    })();
+  }, [hydrated, hasShareIntent, shareIntent, handleUrl, resetShareIntent]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const onUrl = ({ url }: { url: string }) => {
+      void handleUrl(url, false);
+    };
+    void Linking.getInitialURL().then((u) => handleUrl(u, false));
+    const sub = Linking.addEventListener('url', onUrl);
+    return () => sub.remove();
+  }, [hydrated, handleUrl]);
+}

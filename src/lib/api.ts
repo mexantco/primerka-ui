@@ -1,0 +1,171 @@
+import { extractApiMessage } from '@/lib/api-message';
+import { getApiBase } from '@/lib/config';
+import { File } from 'expo-file-system';
+
+export { getApiBase } from '@/lib/config';
+import type { HealthResponse, LookCacheRow, SavedPerson, TryonItemPayload } from '@/lib/types';
+
+function apiUrl(path: string): string {
+  const base = getApiBase();
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+async function parseJson<T>(r: Response): Promise<T> {
+  const text = await r.text();
+  let data = {} as T & { detail?: unknown };
+  if (text) {
+    try {
+      data = JSON.parse(text) as T & { detail?: unknown };
+    } catch {
+      const message = extractApiMessage(text);
+      if (!r.ok) throw new Error(message || r.statusText || 'ошибка сервера');
+      throw new Error(message || 'ответ не JSON');
+    }
+  }
+  if (!r.ok) {
+    const message = extractApiMessage(data) || extractApiMessage(text);
+    throw new Error(message || r.statusText || 'ошибка сервера');
+  }
+  return data;
+}
+
+export function personImageUrl(phash: string): string {
+  return apiUrl(`/api/person/${phash}/image`);
+}
+
+export function lookCacheImageUrl(phash: string, comboKey: string): string {
+  return apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}/image`);
+}
+
+export function resolveMediaUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('data:') || /^https?:\/\//i.test(url)) return url;
+  const path = url.startsWith('/') ? url : `/${url}`;
+  const look = path.match(/^\/api\/look-cache\/([^/]+)\/(.+)\/image\/?(\?.*)?$/);
+  if (look) {
+    let combo = look[2];
+    try {
+      combo = decodeURIComponent(combo);
+    } catch {
+      /* combo stays as written */
+    }
+    return lookCacheImageUrl(look[1], combo) + (look[3] || '');
+  }
+  return apiUrl(path);
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  const r = await fetch(apiUrl('/api/health'));
+  return parseJson(r);
+}
+
+export async function fetchPersons(): Promise<SavedPerson[]> {
+  const r = await fetch(apiUrl('/api/persons'));
+  const data = await parseJson<{ persons: SavedPerson[] }>(r);
+  return data.persons ?? [];
+}
+
+export async function fetchLookCache(phash: string): Promise<LookCacheRow[]> {
+  const r = await fetch(apiUrl(`/api/look-cache/${phash}`));
+  const data = await parseJson<{ entries: LookCacheRow[] }>(r);
+  return data.entries ?? [];
+}
+
+export async function deletePerson(phash: string): Promise<void> {
+  const r = await fetch(apiUrl(`/api/person/${encodeURIComponent(phash)}`), { method: 'DELETE' });
+  await parseJson(r);
+}
+
+export async function deleteLook(phash: string, comboKey: string): Promise<void> {
+  const r = await fetch(
+    apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}`),
+    { method: 'DELETE' },
+  );
+  await parseJson(r);
+}
+
+export async function resolveProductId(productId: string) {
+  const r = await fetch(apiUrl('/api/resolve-id'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ product_id: productId }),
+  });
+  return parseJson<Record<string, unknown>>(r);
+}
+
+export async function resolveProduct(url: string) {
+  const r = await fetch(apiUrl('/api/resolve'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+  return parseJson<Record<string, unknown>>(r);
+}
+
+export async function pickBestPhoto(images: string[], productId: string) {
+  const r = await fetch(apiUrl('/api/pick'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ images, product_id: productId }),
+  });
+  return parseJson<{ best_index: number; reason?: string }>(r);
+}
+
+export type UploadPart = Blob | { uri: string; name: string; type: string };
+
+async function appendUpload(fd: FormData, field: string, file: UploadPart, filename: string) {
+  if (typeof Blob !== 'undefined' && file instanceof Blob) {
+    fd.append(field, file, filename);
+    return;
+  }
+  const local = new File(file.uri);
+  fd.append(field, {
+    name: filename,
+    type: file.type || 'image/jpeg',
+    bytes: () => local.bytes(),
+  } as unknown as Blob);
+}
+
+export async function uploadPerson(cropped: UploadPart, source?: UploadPart | null) {
+  const fd = new FormData();
+  await appendUpload(fd, 'person', cropped, 'person.jpg');
+  if (source) await appendUpload(fd, 'source', source, 'source.jpg');
+  let response: Response;
+  try {
+    response = await fetch(apiUrl('/api/person'), { method: 'POST', body: fd });
+  } catch (error) {
+    console.warn('primerka: person upload network', error);
+    throw error;
+  }
+  console.warn('primerka: person upload status', response.status);
+  return parseJson<{ person_hash: string; source_hash?: string }>(response);
+}
+
+export type TryonOptions = {
+  items: TryonItemPayload[];
+  personHash?: string | null;
+  personFile?: File | Blob | null;
+  model?: string | null;
+  bypassCache?: boolean;
+  promptExtra?: string;
+  signal?: AbortSignal;
+};
+
+export async function runTryon(opts: TryonOptions) {
+  const fd = new FormData();
+  fd.append('items', JSON.stringify(opts.items));
+  if (opts.personFile) fd.append('person', opts.personFile as Blob);
+  else if (opts.personHash) fd.append('person_hash', opts.personHash);
+  if (opts.model) fd.append('model', opts.model);
+  if (opts.bypassCache) fd.append('bypass_cache', '1');
+  if (opts.promptExtra?.trim()) fd.append('prompt_extra', opts.promptExtra.trim());
+  const r = await fetch(apiUrl('/api/tryon'), { method: 'POST', body: fd, signal: opts.signal });
+  return parseJson<{
+    person_hash: string;
+    combo_key: string;
+    product_ids?: string[];
+    image_url?: string;
+    image_base64?: string;
+    cached?: boolean;
+  }>(r);
+}

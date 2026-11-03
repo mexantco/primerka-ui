@@ -1,0 +1,41 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+export const LS_PERSON_HASH = 'primerka_person_hash';
+export const LS_ORIGINAL_HASH = 'primerka_original_person_hash';
+export const LS_ORIGINAL_BY_PERSON = 'primerka_original_by_person_v1';
+export const LS_PRODUCTS = 'primerka_products_v2';
+
+export type PersistedProducts = {
+  products: unknown[];
+  lookSelected: string[];
+  activeUid: string | null;
+  detailOpen: boolean;
+};
+
+export async function loadOriginalMap(): Promise<Record<string, string>> {
+  try {
+    const raw = await AsyncStorage.getItem(LS_ORIGINAL_BY_PERSON);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveOriginalMap(map: Record<string, string>): Promise<void> {
+  await AsyncStorage.setItem(LS_ORIGINAL_BY_PERSON, JSON.stringify(map));
+}
+
+/** Статика на :8765 пишет в localStorage; Expo web — в AsyncStorage. Подтягиваем при пустом хранилище. */
+export function readLegacyBrowserSession(): {
+  productsRaw: string | null;
+  personHash: string | null;
+  originalHash: string | null;
+} | null {
+  if (typeof globalThis.localStorage === 'undefined') return null;
+  const ls = globalThis.localStorage;
+  return {
+    productsRaw: ls.getItem(LS_PRODUCTS),
+    personHash: ls.getItem(LS_PERSON_HASH),
+    originalHash: ls.getItem(LS_ORIGINAL_HASH),
+  };
+}
