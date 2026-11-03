@@ -22,17 +22,20 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CropModal } from '@/components/primerka/crop-modal';
+import { GlassBtn } from '@/components/primerka/glass-button';
+import { GlassIconBtn } from '@/components/primerka/glass-icon-button';
 import {
   LookStripRow,
   useLookStripPager,
   useOrigNeighborPager,
 } from '@/components/primerka/look-strip-pager';
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
+import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
 import { fetchPersons, getApiBase, personImageUrl, resolveMediaUrl } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
-import type { LookCacheRow, SavedPerson } from '@/lib/types';
+import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
@@ -109,14 +112,15 @@ export function PrimerkaScreen() {
   const [cropIsNew, setCropIsNew] = useState(false);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
   const [fsOpen, setFsOpen] = useState(false);
-  // Галерея луков управляется экраном: компонент скрыт, пока не развёрнут.
+  // В покое видны обе ленты. Разворот одной скрывает вторую, чтобы она не просвечивала.
   const [looksGalleryOpen, setLooksGalleryOpen] = useState(false);
+  const [productsGalleryOpen, setProductsGalleryOpen] = useState(false);
+  const [galleryEmbed, setGalleryEmbed] = useState<'add' | 'product' | null>(null);
   const [fsOrigin, setFsOrigin] = useState<StageRect | null>(null);
-  const showProductSheet = panelOpen && !fsOpen;
+  const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
   const sheetProgress = useRef(new Animated.Value(0)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const stageRef = useRef<View>(null);
-  const stripRef = useRef<ScrollView>(null);
 
   // Прокрутка галереи кадров: свой PanResponder + сдвиг ряда (ScrollView в этом
   // контексте на Android прокрутку не включает — проверено двумя вариантами).
@@ -245,12 +249,6 @@ export function PrimerkaScreen() {
     [stagePager, stageSwipe],
   );
 
-  // Новый товар всегда в начале ленты (сортировка новые → старые) — прокручиваем к нему.
-  const newestUid = products[0]?.uid;
-  useEffect(() => {
-    if (newestUid) stripRef.current?.scrollTo({ x: 0, animated: true });
-  }, [newestUid]);
-
   useEffect(() => {
     galleryDrag.setValue(0);
     galleryOffset.current = 0;
@@ -294,6 +292,22 @@ export function PrimerkaScreen() {
     setManualImageUri(null);
     setAddMode(true);
   }, [setAddMode]);
+
+  const productSlotOf = useCallback(
+    (uid: string) => {
+      const p = products.find((x) => x.uid === uid);
+      return p ? garmentSlotForProduct(p) : 'other';
+    },
+    [products],
+  );
+
+  const productThumb = useCallback(
+    (uid: string) => {
+      const p = products.find((x) => x.uid === uid);
+      return p?.selectedUrl || p?.images?.[0] || null;
+    },
+    [products],
+  );
 
   const pickManualImage = useCallback(async () => {
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -371,7 +385,6 @@ export function PrimerkaScreen() {
   };
 
   const active = products.find((p) => p.uid === activeUid);
-  const lookIndex = (uid: string) => lookSelected.indexOf(uid);
 
   if (!hydrated) {
     return (
@@ -389,63 +402,8 @@ export function PrimerkaScreen() {
         <View style={styles.productsChrome}>
           <View style={[styles.productUnified, showProductSheet && styles.productUnifiedOpen]}>
             <View style={[styles.card, showProductSheet && styles.cardOpen]}>
-            <ScrollView
-              ref={stripRef}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.strip}
-              contentContainerStyle={styles.stripContent}>
-              <Pressable
-                style={[styles.stripItem, addMode && styles.stripActive]}
-                onPress={openAddMode}>
-                <View style={styles.stripFrame}>
-                  <Text style={styles.stripAdd}>+</Text>
-                </View>
-              </Pressable>
-              {products.map((p) => {
-                const idx = lookIndex(p.uid);
-                const thumb = p.selectedUrl || p.images?.[0];
-                const atMax = lookSelected.length >= 3 && idx < 0;
-                return (
-                  <View
-                    key={p.uid}
-                    style={[
-                      styles.stripItem,
-                      activeUid === p.uid && !addMode && styles.stripActive,
-                      idx >= 0 && styles.stripInLook,
-                    ]}>
-                    <Pressable onPress={() => openProduct(p.uid, { toggle: true })}>
-                      <View
-                        style={[
-                          styles.stripFrame,
-                          activeUid === p.uid && !addMode && styles.stripFrameActive,
-                          idx >= 0 && !(activeUid === p.uid && !addMode) && styles.stripFrameInLook,
-                        ]}>
-                        {thumb ? (
-                          <Image
-                            key={thumb}
-                            source={{ uri: thumb }}
-                            style={styles.stripImg}
-                            contentFit="cover"
-                          />
-                        ) : (
-                          <Text style={styles.meta}>?</Text>
-                        )}
-                      </View>
-                    </Pressable>
-                    <Pressable
-                      style={[styles.badge, idx >= 0 && styles.badgeOn]}
-                      disabled={atMax}
-                      hitSlop={8}
-                      onPress={() => toggleLook(p.uid)}>
-                      <Text style={[styles.badgeText, idx >= 0 && styles.badgeTextOn]}>
-                        {idx >= 0 ? String(idx + 1) : ''}
-                      </Text>
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </ScrollView>
+            {/* Лента товаров рисуется в ProductsExpandBlock поверх этого места. */}
+            <View style={{ height: PRODUCTS_STRIP_H }} />
             {slotWarn ? <Text style={styles.slotWarn}>{slotWarn}</Text> : null}
           </View>
           <Animated.View
@@ -461,138 +419,53 @@ export function PrimerkaScreen() {
             pointerEvents={showProductSheet ? 'auto' : 'none'}
             accessibilityElementsHidden={!showProductSheet}
             importantForAccessibility={showProductSheet ? 'auto' : 'no-hide-descendants'}>
-            {/* Галерея без ScrollView: свайп сдвигает ряд напрямую, как слайдер луков. */}
-            {!addMode && active ? (
-              <View
-                style={styles.gallery}
-                onLayout={(e) => {
-                  galleryW.current = e.nativeEvent.layout.width;
-                }}
-                {...galleryPan.panHandlers}>
-                <Animated.View
-                  onLayout={(e) => {
-                    galleryContentW.current = e.nativeEvent.layout.width;
-                  }}
-                  style={{
-                    flexDirection: 'row',
-                    // Без этого ряд растягивается на ширину контейнера: content == viewport,
-                    // max-сдвиг = 0 и прокрутка «не работает».
-                    alignSelf: 'flex-start',
-                    transform: [{ translateX: galleryDrag }],
-                  }}>
-                  {(active.images || []).map((url, i) => {
-                    const selected = url === active.selectedUrl;
-                    return (
-                      <Pressable key={url} onPress={() => selectProductImage(active.uid, url)}>
-                        <View
-                          style={[
-                            styles.thumb,
-                            selected && styles.thumbSelected,
-                            active.bestIndex === i + 1 && !selected && styles.thumbBest,
-                          ]}>
-                          <Image source={{ uri: url }} style={styles.thumbImg} contentFit="cover" />
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </Animated.View>
-              </View>
-            ) : null}
-            <ScrollView
-              style={styles.productSheetScroll}
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-              showsVerticalScrollIndicator={showProductSheet}>
-              <View style={styles.detail}>
-                {addMode ? (
-                  <>
-                    <Text style={styles.detailTitle}>Новый товар</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Ссылка Wildberries"
-                      value={addUrl}
-                      onChangeText={setAddUrl}
-                      autoCapitalize="none"
-                    />
-                    <View style={styles.btnRow}>
-                      <Btn fill label="Загрузить карточку" onPress={() => resolveNewProduct(addUrl.trim())} />
-                      <Btn fill label="Отмена" secondary onPress={closeAddPanel} />
-                    </View>
-                    <View style={styles.addManualToggle}>
-                      <Btn
-                        fill
-                        secondary
-                        label={addManualOpen ? 'Скрыть ручное добавление' : 'Добавить вручную'}
-                        onPress={() => setAddManualOpen((v) => !v)}
-                      />
-                    </View>
-                    {addManualOpen ? (
-                      <View style={styles.manualBlock}>
-                        <Btn fill secondary label="Загрузить изображение" onPress={pickManualImage} />
-                        {manualImageUri ? (
-                          <Image source={{ uri: manualImageUri }} style={styles.manualPreview} contentFit="cover" />
-                        ) : (
-                          <Text style={styles.meta}>Фото вещи для примерки (обязательно)</Text>
-                        )}
-                        <TextInput
-                          style={styles.input}
-                          placeholder="Ссылка на товар (необязательно)"
-                          value={manualLink}
-                          onChangeText={setManualLink}
-                          autoCapitalize="none"
-                        />
-                        <View style={styles.btnRow}>
-                          <Btn
-                            fill
-                            label="Добавить товар"
-                            disabled={!manualImageUri || manualBusy}
-                            onPress={async () => {
-                              if (!manualImageUri) return;
-                              setManualBusy(true);
-                              try {
-                                await addManualProduct(manualImageUri, manualLink.trim());
-                                setAddManualOpen(false);
-                                setManualLink('');
-                                setManualImageUri(null);
-                              } catch (e) {
-                                Alert.alert('Ошибка', describeError(e));
-                              } finally {
-                                setManualBusy(false);
-                              }
-                            }}
-                          />
-                        </View>
-                      </View>
-                    ) : null}
-                  </>
-                ) : active ? (
-                  <>
-                    <Pressable onPress={() => openProduct(active.uid, { toggle: true })}>
-                      <Text style={styles.detailTitle}>{active.card.title || 'Товар'}</Text>
-                    </Pressable>
-                    <Text style={styles.meta}>
-                      лейбл: {active.card.garment_label || '—'} · тип:{' '}
-                      {slotLabelRu(garmentSlotForProduct(active))}
-                    </Text>
-                    <View style={styles.btnRow}>
-                      <Btn
-                        fill
-                        label="Примерить сразу"
-                        disabled={tryonBusy}
-                        onPress={() => tryOnNow(active.uid)}
-                      />
-                      <Btn
-                        fill
-                        secondary
-                        label={lookSelected.includes(active.uid) ? 'Убрать из лука' : 'Добавить в лук'}
-                        onPress={() => toggleLook(active.uid)}
-                      />
-                      <Btn fill label="Удалить" danger onPress={() => deleteProduct(active.uid)} />
-                    </View>
-                  </>
-                ) : null}
-              </View>
-            </ScrollView>
+            <ProductSheetFields
+              compact={false}
+              addMode={addMode}
+              active={active}
+              addUrl={addUrl}
+              setAddUrl={setAddUrl}
+              addManualOpen={addManualOpen}
+              setAddManualOpen={setAddManualOpen}
+              manualLink={manualLink}
+              setManualLink={setManualLink}
+              manualImageUri={manualImageUri}
+              manualBusy={manualBusy}
+              lookSelected={lookSelected}
+              tryonBusy={tryonBusy}
+              galleryPan={galleryPan}
+              galleryW={galleryW}
+              galleryContentW={galleryContentW}
+              galleryDrag={galleryDrag}
+              showScroll={showProductSheet}
+              onPickManual={pickManualImage}
+              onResolveCard={() => resolveNewProduct(addUrl.trim())}
+              onCancelAdd={closeAddPanel}
+              onAddManual={async () => {
+                if (!manualImageUri) return;
+                setManualBusy(true);
+                try {
+                  await addManualProduct(manualImageUri, manualLink.trim());
+                  setAddManualOpen(false);
+                  setManualLink('');
+                  setManualImageUri(null);
+                  setGalleryEmbed(null);
+                } catch (e) {
+                  Alert.alert('Ошибка', describeError(e));
+                } finally {
+                  setManualBusy(false);
+                }
+              }}
+              onTryOn={() => active && tryOnNow(active.uid)}
+              onToggleLook={() => active && toggleLook(active.uid)}
+              onDelete={() => {
+                if (!active) return;
+                deleteProduct(active.uid);
+                setGalleryEmbed(null);
+              }}
+              onToggleTitle={() => active && openProduct(active.uid, { toggle: true })}
+              onSelectImage={(url) => active && selectProductImage(active.uid, url)}
+            />
           </Animated.View>
           </View>
         </View>
@@ -664,37 +537,34 @@ export function PrimerkaScreen() {
             <View style={styles.stageOverlay} pointerEvents="box-none">
               <View style={styles.stageTextRow}>
                 {showLookAction && !hasCachedLook ? (
-                  <Btn label="Примерка" disabled={tryonBusy} onPress={() => runTryonRequest()} />
+                  <GlassBtn label="Примерка" disabled={tryonBusy} onPress={() => runTryonRequest()} />
                 ) : null}
                 {showLookAction && hasCachedLook ? (
-                  <Btn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
+                  <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
                 ) : null}
                 {tryonFailComboKey === ck && !hasCachedLook ? (
                   <>
-                    <Btn
+                    <GlassBtn
                       label="Grok"
-                      secondary
                       onPress={() => runTryonRequest({ model: store.tryonGrokModel, bypassCache: true })}
                     />
-                    <Btn
+                    <GlassBtn
                       label="Qwen"
-                      secondary
                       onPress={() => runTryonRequest({ model: store.tryonQwenModel, bypassCache: true })}
                     />
-                    <Btn
+                    <GlassBtn
                       label="Seedream"
-                      secondary
                       onPress={() => runTryonRequest({ model: store.tryonSeedreamModel, bypassCache: true })}
                     />
-                    <Btn label="Ещё раз" onPress={() => runTryonRequest({ bypassCache: true })} />
+                    <GlassBtn label="Ещё раз" onPress={() => runTryonRequest({ bypassCache: true })} />
                   </>
                 ) : null}
               </View>
               <View style={styles.stageIcons}>
-                <IconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
-                {personHash ? <IconBtn label="Кадр" icon="crop-outline" onPress={openRecrop} /> : null}
+                <GlassIconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
+                {personHash ? <GlassIconBtn label="Кадр" icon="crop-outline" onPress={openRecrop} /> : null}
                 {personHash ? (
-                  <IconBtn
+                  <GlassIconBtn
                     label="Оригинал"
                     icon="images-outline"
                     onPressIn={() => setHoldOriginal(true)}
@@ -702,7 +572,7 @@ export function PrimerkaScreen() {
                   />
                 ) : null}
                 {stageFocus !== '__original__' && lookCache[stageFocus] ? (
-                  <IconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
+                  <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
                 ) : null}
               </View>
             </View>
@@ -735,9 +605,118 @@ export function PrimerkaScreen() {
         ) : null}
       </View>
 
+      <ProductsExpandBlock
+        visible={!looksGalleryOpen}
+        products={products}
+        lookSelected={lookSelected}
+        activeUid={addMode ? null : activeUid}
+        slotOf={productSlotOf}
+        uriFor={productThumb}
+        maxH={Math.max(240, height - insets.top)}
+        topInset={insets.top}
+        bottomPad={bottomInset + 4}
+        expanded={productsGalleryOpen}
+        embedAfterUid={galleryEmbed === 'add' ? null : galleryEmbed === 'product' ? activeUid : undefined}
+        embed={
+          productsGalleryOpen && galleryEmbed ? (
+            <ProductSheetFields
+              compact
+              addMode={galleryEmbed === 'add'}
+              active={galleryEmbed === 'product' ? active : undefined}
+              addUrl={addUrl}
+              setAddUrl={setAddUrl}
+              addManualOpen={addManualOpen}
+              setAddManualOpen={setAddManualOpen}
+              manualLink={manualLink}
+              setManualLink={setManualLink}
+              manualImageUri={manualImageUri}
+              manualBusy={manualBusy}
+              lookSelected={lookSelected}
+              tryonBusy={tryonBusy}
+              galleryPan={galleryPan}
+              galleryW={galleryW}
+              galleryContentW={galleryContentW}
+              galleryDrag={galleryDrag}
+              showScroll={false}
+              onPickManual={pickManualImage}
+              onResolveCard={async () => {
+                await resolveNewProduct(addUrl.trim());
+                const uid = usePrimerkaStore.getState().activeUid;
+                if (uid) openProduct(uid, { expanded: true });
+                setGalleryEmbed('product');
+              }}
+              onCancelAdd={() => {
+                closeAddPanel();
+                setGalleryEmbed(null);
+              }}
+              onAddManual={async () => {
+                if (!manualImageUri) return;
+                setManualBusy(true);
+                try {
+                  await addManualProduct(manualImageUri, manualLink.trim());
+                  setAddManualOpen(false);
+                  setManualLink('');
+                  setManualImageUri(null);
+                  const uid = usePrimerkaStore.getState().activeUid;
+                  if (uid) openProduct(uid, { expanded: true });
+                  setGalleryEmbed('product');
+                } catch (e) {
+                  Alert.alert('Ошибка', describeError(e));
+                } finally {
+                  setManualBusy(false);
+                }
+              }}
+              onTryOn={() => active && tryOnNow(active.uid)}
+              onToggleLook={() => active && toggleLook(active.uid)}
+              onDelete={() => {
+                if (!active) return;
+                deleteProduct(active.uid);
+                setGalleryEmbed(null);
+              }}
+              onToggleTitle={() => {
+                setGalleryEmbed(null);
+              }}
+              onSelectImage={(url) => active && selectProductImage(active.uid, url)}
+            />
+          ) : null
+        }
+        onOpenProduct={(uid) => {
+          if (productsGalleryOpen) {
+            if (galleryEmbed === 'product' && activeUid === uid) {
+              setGalleryEmbed(null);
+              return;
+            }
+            setGalleryEmbed('product');
+            openProduct(uid, { expanded: true });
+            return;
+          }
+          openProduct(uid, { toggle: true });
+        }}
+        onToggleLook={(uid) => toggleLook(uid)}
+        onAddProduct={() => {
+          if (productsGalleryOpen) {
+            if (galleryEmbed === 'add') {
+              closeAddPanel();
+              setGalleryEmbed(null);
+              return;
+            }
+            setGalleryEmbed('add');
+          }
+          openAddMode();
+        }}
+        onOpenChange={(open) => {
+          setProductsGalleryOpen(open);
+          if (!open) {
+            setGalleryEmbed(null);
+            closeAddPanel();
+            closeProductPanel();
+          }
+        }}
+      />
+
       {hasLooksBar ? (
         <LooksExpandBlock
-          visible={looksGalleryOpen}
+          visible={!productsGalleryOpen}
           onOpenChange={setLooksGalleryOpen}
           keys={stageKeys}
           focusKey={stageFocus}
@@ -1230,6 +1209,182 @@ function IconBtn({
   );
 }
 
+function ProductSheetFields({
+  compact,
+  addMode,
+  active,
+  addUrl,
+  setAddUrl,
+  addManualOpen,
+  setAddManualOpen,
+  manualLink,
+  setManualLink,
+  manualImageUri,
+  manualBusy,
+  lookSelected,
+  tryonBusy,
+  galleryPan,
+  galleryW,
+  galleryContentW,
+  galleryDrag,
+  showScroll,
+  onPickManual,
+  onResolveCard,
+  onCancelAdd,
+  onAddManual,
+  onTryOn,
+  onToggleLook,
+  onDelete,
+  onToggleTitle,
+  onSelectImage,
+}: {
+  compact: boolean;
+  addMode: boolean;
+  active?: Product | null;
+  addUrl: string;
+  setAddUrl: (v: string) => void;
+  addManualOpen: boolean;
+  setAddManualOpen: (v: boolean | ((prev: boolean) => boolean)) => void;
+  manualLink: string;
+  setManualLink: (v: string) => void;
+  manualImageUri: string | null;
+  manualBusy: boolean;
+  lookSelected: string[];
+  tryonBusy: boolean;
+  galleryPan: { panHandlers: object };
+  galleryW: { current: number };
+  galleryContentW: { current: number };
+  galleryDrag: Animated.Value;
+  showScroll: boolean;
+  onPickManual: () => void;
+  onResolveCard: () => void;
+  onCancelAdd: () => void;
+  onAddManual: () => void;
+  onTryOn: () => void;
+  onToggleLook: () => void;
+  onDelete: () => void;
+  onToggleTitle: () => void;
+  onSelectImage: (url: string) => void;
+}) {
+  const body = (
+    <View style={[styles.detail, compact && styles.detailCompact]}>
+      {addMode ? (
+        <>
+          <Text style={styles.detailTitle}>Новый товар</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Ссылка Wildberries"
+            value={addUrl}
+            onChangeText={setAddUrl}
+            autoCapitalize="none"
+          />
+          <View style={styles.btnRow}>
+            <Btn fill label="Загрузить карточку" onPress={onResolveCard} />
+            <Btn fill label="Отмена" secondary onPress={onCancelAdd} />
+          </View>
+          <View style={styles.addManualToggle}>
+            <Btn
+              fill
+              secondary
+              label={addManualOpen ? 'Скрыть ручное добавление' : 'Добавить вручную'}
+              onPress={() => setAddManualOpen((v) => !v)}
+            />
+          </View>
+          {addManualOpen ? (
+            <View style={styles.manualBlock}>
+              <Btn fill secondary label="Загрузить изображение" onPress={onPickManual} />
+              {manualImageUri ? (
+                <Image source={{ uri: manualImageUri }} style={styles.manualPreview} contentFit="cover" />
+              ) : (
+                <Text style={styles.meta}>Фото вещи для примерки (обязательно)</Text>
+              )}
+              <TextInput
+                style={styles.input}
+                placeholder="Ссылка на товар (необязательно)"
+                value={manualLink}
+                onChangeText={setManualLink}
+                autoCapitalize="none"
+              />
+              <View style={styles.btnRow}>
+                <Btn fill label="Добавить товар" disabled={!manualImageUri || manualBusy} onPress={onAddManual} />
+              </View>
+            </View>
+          ) : null}
+        </>
+      ) : active ? (
+        <>
+          <Pressable onPress={onToggleTitle}>
+            <Text style={styles.detailTitle}>{active.card.title || 'Товар'}</Text>
+          </Pressable>
+          <Text style={styles.meta}>
+            лейбл: {active.card.garment_label || '—'} · тип: {slotLabelRu(garmentSlotForProduct(active))}
+          </Text>
+          <View style={styles.btnRow}>
+            <Btn fill label="Примерить сразу" disabled={tryonBusy} onPress={onTryOn} />
+            <Btn
+              fill
+              secondary
+              label={lookSelected.includes(active.uid) ? 'Убрать из лука' : 'Добавить в лук'}
+              onPress={onToggleLook}
+            />
+            <Btn fill label="Удалить" danger onPress={onDelete} />
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <>
+      {!addMode && active ? (
+        <View
+          style={styles.gallery}
+          onLayout={(e) => {
+            galleryW.current = e.nativeEvent.layout.width;
+          }}
+          {...galleryPan.panHandlers}>
+          <Animated.View
+            onLayout={(e) => {
+              galleryContentW.current = e.nativeEvent.layout.width;
+            }}
+            style={{
+              flexDirection: 'row',
+              alignSelf: 'flex-start',
+              transform: [{ translateX: galleryDrag }],
+            }}>
+            {(active.images || []).map((url, i) => {
+              const selected = url === active.selectedUrl;
+              return (
+                <Pressable key={url} onPress={() => onSelectImage(url)}>
+                  <View
+                    style={[
+                      styles.thumb,
+                      selected && styles.thumbSelected,
+                      active.bestIndex === i + 1 && !selected && styles.thumbBest,
+                    ]}>
+                    <Image source={{ uri: url }} style={styles.thumbImg} contentFit="cover" />
+                  </View>
+                </Pressable>
+              );
+            })}
+          </Animated.View>
+        </View>
+      ) : null}
+      {showScroll ? (
+        <ScrollView
+          style={styles.productSheetScroll}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator>
+          {body}
+        </ScrollView>
+      ) : (
+        body
+      )}
+    </>
+  );
+}
+
 function Btn({
   label,
   onPress,
@@ -1406,6 +1561,7 @@ const styles = StyleSheet.create({
     ...font,
   },
   detail: { paddingBottom: 4 },
+  detailCompact: { paddingHorizontal: 8, paddingTop: 8, paddingBottom: 10 },
   detailTitle: { fontSize: 15, fontWeight: '600', marginBottom: 6, color: primerkaColors.text, ...font },
   meta: { fontSize: 13, color: primerkaColors.chipMeta, lineHeight: 18, ...font },
   input: {

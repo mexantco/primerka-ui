@@ -183,7 +183,7 @@ type PrimerkaActions = {
   persistProducts: () => Promise<void>;
   setAddMode: (v: boolean) => void;
   closeProductPanel: () => void;
-  openProduct: (uid: string | null, opts?: { toggle?: boolean }) => void;
+  openProduct: (uid: string | null, opts?: { toggle?: boolean; expanded?: boolean }) => void;
   toggleLook: (uid: string, force?: boolean) => boolean;
   getProduct: (uid: string) => Product | undefined;
   activeForLook: () => Product[];
@@ -577,6 +577,13 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   openProduct: (uid, opts) => {
     if (!uid) return;
     const toggle = opts?.toggle;
+    const expanded = opts?.expanded;
+    if (expanded) {
+      set({ activeUid: uid, detailOpen: false, addMode: false });
+      get().persistProducts();
+      get().syncStageFromSelection();
+      return;
+    }
     if (toggle && get().activeUid === uid) {
       set({ detailOpen: !get().detailOpen });
     } else {

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -37,6 +37,8 @@ const SECTION_TITLE_H = 20;
 const SECTION_TITLE_GAP = 6;
 const SECTION_GAP = 14;
 const FOOTER_H = 52;
+const INSERT_GAP = 10;
+const DEFAULT_EMBED_H = 168;
 
 const CATEGORY_ORDER = [
   'top',
@@ -73,6 +75,14 @@ type Props = {
   onToggleLook: (uid: string) => void;
   onAddProduct: () => void;
   onOpenChange: (open: boolean) => void;
+  /** Развёрнута ли галерея — в этом режиме внутри показывается карточка/добавление. */
+  expanded: boolean;
+  /**
+   * Карточка товара или форма добавления. `null` afterUid — сразу под кнопкой «+»;
+   * uid — под рядом выбранного товара.
+   */
+  embed?: ReactNode;
+  embedAfterUid?: string | null;
 };
 
 /**
@@ -94,6 +104,9 @@ export function ProductsExpandBlock({
   onToggleLook,
   onAddProduct,
   onOpenChange,
+  expanded,
+  embed,
+  embedAfterUid,
 }: Props) {
   const { width: winW } = useWindowDimensions();
   const openChangeRef = useRef(onOpenChange);
@@ -118,6 +131,7 @@ export function ProductsExpandBlock({
   // к нижней грани экрана, а контент остаётся над home-индикатором.
   const footerPad = Math.max(12, bottomPad);
   const footerH = FOOTER_H + footerPad;
+  const [embedH, setEmbedH] = useState(DEFAULT_EMBED_H);
 
   const plan = useMemo(() => {
     const cell = Math.max(
@@ -141,24 +155,52 @@ export function ProductsExpandBlock({
 
     const cells = new Map<string, Cell>();
     const titles: SectionTitle[] = [];
-    let y = GRID_PAD;
+    const showEmbed = expanded && !!embed;
+    const extra = showEmbed ? embedH + INSERT_GAP : 0;
+    const insertAtPlus = showEmbed && embedAfterUid == null;
+    const insertUid = showEmbed && embedAfterUid ? embedAfterUid : null;
+
+    // Сетка начинается под неподвижной кнопкой «+», не наезжая на неё.
+    let y = REST_H + GRID_PAD;
+    if (insertAtPlus) y += extra;
+
+    let insertRowY: number | null = null;
     for (const [slot, list] of ordered) {
       titles.push({ slot, label: slotLabelRu(slot), count: list.length, y });
       y += SECTION_TITLE_H + SECTION_TITLE_GAP;
       list.forEach((p, i) => {
         const col = i % PRODUCTS_GRID_COLUMNS;
         const row = Math.floor(i / PRODUCTS_GRID_COLUMNS);
+        const cy = y + row * (cell + GRID_GAP);
         cells.set(p.uid, {
           x: GRID_PAD + col * (cell + GRID_GAP),
-          y: y + row * (cell + GRID_GAP),
+          y: cy,
         });
+        if (insertUid === p.uid) insertRowY = cy;
       });
       const rows = Math.ceil(list.length / PRODUCTS_GRID_COLUMNS);
       y += rows * (cell + GRID_GAP) + SECTION_GAP;
     }
+
+    if (insertRowY != null && extra > 0) {
+      for (const c of cells.values()) {
+        if (c.y > insertRowY) c.y += extra;
+      }
+      for (const t of titles) {
+        if (t.y > insertRowY) t.y += extra;
+      }
+      y += extra;
+    }
+
+    const embedPos = insertAtPlus
+      ? { x: GRID_PAD, y: REST_H + GRID_PAD, w: winW - GRID_PAD * 2 }
+      : insertRowY != null
+        ? { x: GRID_PAD, y: insertRowY + cell + GRID_GAP, w: winW - GRID_PAD * 2 }
+        : null;
+
     const contentH = Math.max(REST_H, y - SECTION_GAP + GRID_PAD + footerH);
-    return { cell, cells, titles, contentH };
-  }, [products, slotOf, winW, footerH]);
+    return { cell, cells, titles, contentH, embedPos };
+  }, [products, slotOf, winW, footerH, embed, embedAfterUid, embedH, expanded]);
 
   useEffect(() => {
     travel.value = Math.max(1, maxH - REST_H);
@@ -224,6 +266,10 @@ export function ProductsExpandBlock({
               damping: 24,
               mass: 0.9,
             });
+            if (!open) {
+              scrollY.value = 0;
+              scrollX.value = 0;
+            }
             runOnJS(fireOpenChange)(open);
           }
           mode.value = MODE_NONE;
@@ -277,12 +323,10 @@ export function ProductsExpandBlock({
 
   const collapse = useCallback(() => {
     progress.value = withSpring(0, { stiffness: 180, damping: 24, mass: 0.9 });
+    scrollY.value = 0;
+    scrollX.value = 0;
     fireOpenChange(false);
-  }, [progress, fireOpenChange]);
-
-  const plusStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.15], [1, 0], Extrapolation.CLAMP),
-  }));
+  }, [progress, scrollX, scrollY, fireOpenChange]);
 
   const titleStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0.45, 0.85], [0, 1], Extrapolation.CLAMP),
@@ -295,17 +339,6 @@ export function ProductsExpandBlock({
       <GestureDetector gesture={pan}>
         <View style={styles.fill}>
           <Animated.View style={[styles.items, wrapStyle]}>
-            <Animated.View
-              style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }, plusStyle]}>
-              <Pressable
-                style={styles.plusTile}
-                onPress={onAddProduct}
-                accessibilityRole="button"
-                accessibilityLabel="Добавить товар">
-                <Text style={styles.plusText}>+</Text>
-              </Pressable>
-            </Animated.View>
-
             {products.map((p, i) => {
               const target = plan.cells.get(p.uid);
               if (!target) return null;
@@ -319,16 +352,29 @@ export function ProductsExpandBlock({
                   uri={uriFor(p.uid)}
                   lookIndex={lookSelected.indexOf(p.uid)}
                   active={p.uid === activeUid}
-                  onOpen={() => {
-                    // Тап в развороте сначала сворачивает галерею, чтобы открытая
-                    // карточка товара не оказалась под ней.
-                    if (progress.value > 0.5) collapse();
-                    onOpenProduct(p.uid);
-                  }}
+                  onOpen={() => onOpenProduct(p.uid)}
                   onToggle={() => onToggleLook(p.uid)}
                 />
               );
             })}
+
+            {expanded && embed && plan.embedPos ? (
+              <View
+                style={[
+                  styles.embed,
+                  {
+                    left: plan.embedPos.x,
+                    top: plan.embedPos.y,
+                    width: plan.embedPos.w,
+                  },
+                ]}
+                onLayout={(e) => {
+                  const h = Math.ceil(e.nativeEvent.layout.height);
+                  if (h > 0 && Math.abs(h - embedH) > 1) setEmbedH(h);
+                }}>
+                {embed}
+              </View>
+            ) : null}
 
             <Animated.View style={[styles.titles, titleStyle]} pointerEvents="none">
               {plan.titles.map((t) => (
@@ -339,6 +385,16 @@ export function ProductsExpandBlock({
               ))}
             </Animated.View>
           </Animated.View>
+
+          <View style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }]}>
+            <Pressable
+              style={styles.plusTile}
+              onPress={onAddProduct}
+              accessibilityRole="button"
+              accessibilityLabel="Добавить товар">
+              <Text style={styles.plusText}>+</Text>
+            </Pressable>
+          </View>
 
           <Animated.View
             style={[styles.footerWrap, { height: footerH }, footerStyle]}
@@ -455,8 +511,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fill: { flex: 1 },
-  items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
-  plusWrap: { position: 'absolute' },
+  items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, overflow: 'hidden' },
+  plusWrap: { position: 'absolute', zIndex: 8 },
+  embed: {
+    position: 'absolute',
+    zIndex: 4,
+    backgroundColor: primerkaColors.surface,
+    borderRadius: primerkaLayout.radius,
+    borderWidth: 1,
+    borderColor: primerkaColors.border,
+    overflow: 'hidden',
+  },
   plusTile: {
     width: TILE,
     height: TILE,
