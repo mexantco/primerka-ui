@@ -57,6 +57,7 @@ export function useLookStripPager({
     [drag, width],
   );
 
+  const focusSyncReady = useRef(false);
   useLayoutEffect(() => {
     if (busy.current || width <= 0 || !keys.length) return;
     if (skipFocusSync.current) {
@@ -64,10 +65,16 @@ export function useLookStripPager({
       return;
     }
     const si = stripIndexForFocus(keys, focusKey);
-    if (si === stripIndexRef.current) return;
-    stripIndexRef.current = si;
-    drag.setValue(-si * width);
-  }, [drag, focusKey, keys, width]);
+    if (si === stripIndexRef.current && focusSyncReady.current) return;
+    if (!focusSyncReady.current) {
+      stripIndexRef.current = si;
+      drag.setValue(-si * width);
+      focusSyncReady.current = true;
+      return;
+    }
+    // Выбор лука из ленты / галереи — доскролл сцены анимированно.
+    snapTo(si, true);
+  }, [drag, focusKey, keys, snapTo, width]);
 
   const onPan = useCallback(
     (dx: number) => {
@@ -159,10 +166,27 @@ export function useOrigNeighborPager({
   }, [keys]);
   const looped = keys.length >= 2;
 
+  const origSyncReady = useRef(false);
   useLayoutEffect(() => {
     if (!active || busy.current || width <= 0) return;
-    stripIndexRef.current = looped ? 1 : 0;
-    drag.setValue(-stripIndexRef.current * width);
+    const si = looped ? 1 : 0;
+    if (!origSyncReady.current) {
+      stripIndexRef.current = si;
+      drag.setValue(-si * width);
+      origSyncReady.current = true;
+      return;
+    }
+    if (si === stripIndexRef.current) return;
+    stripIndexRef.current = si;
+    busy.current = true;
+    Animated.timing(drag, {
+      toValue: -si * width,
+      duration: 420,
+      easing: slideEase,
+      useNativeDriver: true,
+    }).start(() => {
+      busy.current = false;
+    });
   }, [active, drag, looped, width]);
 
   const onPan = useCallback(

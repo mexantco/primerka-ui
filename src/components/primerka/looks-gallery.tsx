@@ -4,16 +4,23 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Extrapolation,
   interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withDecay,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
+
+const SCROLL_TO_SPRING = { damping: 28, stiffness: 240, mass: 0.85 } as const;
+const SCROLL_RESET_MS = 280;
+const OPEN_SPRING = { stiffness: 340, damping: 34, mass: 0.72 } as const;
 
 export const GALLERY_COLUMNS = 3;
 /** Высота нижней ленты луков (под неё в потоке остаётся резерв). */
@@ -100,22 +107,32 @@ export function LooksExpandBlock({
     maxY.value = Math.max(0, contentH - maxH);
   }, [keys.length, cellW, winW, maxH, bottomPad, travel, maxX, maxY]);
 
-  // Лента докручивается к выбранному луку.
+  // Лента докручивается к выбранному луку (анимированно по триггеру focusKey).
+  const stripScrollReady = useRef(false);
   useEffect(() => {
     if (progress.value > 0.02) return;
     const idx = keys.indexOf(focusKey);
     if (idx < 0) return;
-    scrollX.value = Math.min(
+    const target = Math.min(
       Math.max(0, idx * CHIP_PITCH + CHIP_X0 + CHIP_IMG / 2 - winW / 3),
       maxX.value,
     );
+    cancelAnimation(scrollX);
+    if (!stripScrollReady.current) {
+      scrollX.value = target;
+      stripScrollReady.current = true;
+      return;
+    }
+    scrollX.value = withSpring(target, SCROLL_TO_SPRING);
   }, [focusKey, keys, winW, progress, scrollX, maxX]);
 
   const pan = useMemo(
     () =>
       Gesture.Pan()
         .minDistance(8)
-        .onStart((e) => {
+        .onStart(() => {
+          cancelAnimation(scrollX);
+          cancelAnimation(scrollY);
           startP.value = progress.value;
           startX.value = scrollX.value;
           startY.value = scrollY.value;
@@ -126,16 +143,16 @@ export function LooksExpandBlock({
             const dx = e.translationX;
             const dy = e.translationY;
             if (startP.value > 0.98) {
-              // Открытая галерея: вертикальный жест всегда скроллит,
-              // закрытие — только кнопкой в футере.
               mode.value = MODE_SCROLL_Y;
-            } else if (startP.value < 0.02 && Math.abs(dx) > Math.abs(dy)) {
+            } else if (startP.value > 0.02) {
+              mode.value = MODE_PROGRESS;
+            } else if (Math.abs(dx) > Math.abs(dy)) {
               mode.value = MODE_SCROLL_X;
-            } else {
-              // Начали разворот — сразу просим экран убрать вторую галерею,
-              // иначе её лента будет просвечивать поверх подложки.
+            } else if (dy < -8 && keys.length > 0) {
               mode.value = MODE_PROGRESS;
               runOnJS(fireOpenChange)(true);
+            } else {
+              return;
             }
           }
           if (mode.value === MODE_PROGRESS) {
@@ -155,18 +172,32 @@ export function LooksExpandBlock({
             const open = v > 400 ? false : v < -400 ? true : progress.value > 0.5;
             progress.value = withSpring(open ? 1 : 0, {
               velocity: -e.velocityY / Math.max(1, travel.value),
-              stiffness: 180,
-              damping: 24,
-              mass: 0.9,
+              ...OPEN_SPRING,
             });
+            if (!open) {
+              scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+              scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
+            }
             runOnJS(fireOpenChange)(open);
+          } else if (mode.value === MODE_SCROLL_X) {
+            scrollX.value = withDecay({
+              velocity: -e.velocityX,
+              clamp: [0, maxX.value],
+              deceleration: 0.998,
+            });
+          } else if (mode.value === MODE_SCROLL_Y) {
+            scrollY.value = withDecay({
+              velocity: -e.velocityY,
+              clamp: [0, maxY.value],
+              deceleration: 0.998,
+            });
           }
           mode.value = MODE_NONE;
         })
         .onFinalize(() => {
           mode.value = MODE_NONE;
         }),
-    [progress, scrollX, scrollY, mode, startP, startX, startY, travel, maxX, maxY],
+    [progress, scrollX, scrollY, mode, startP, startX, startY, travel, maxX, maxY, fireOpenChange, keys.length],
   );
 
   const blockStyle = useAnimatedStyle(() => ({
@@ -182,7 +213,7 @@ export function LooksExpandBlock({
   const wrapStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: scrollX.value * (progress.value - 1) },
-      { translateY: scrollY.value * (progress.value - 1) },
+      { translateY: -scrollY.value * progress.value },
     ],
   }));
 
@@ -218,7 +249,11 @@ export function LooksExpandBlock({
             <Text style={styles.footerTitle}>Луки</Text>
             <Pressable
               onPress={() => {
-                progress.value = withSpring(0, { stiffness: 180, damping: 24, mass: 0.9 });
+                progress.value = withSpring(0, OPEN_SPRING);
+                cancelAnimation(scrollY);
+                cancelAnimation(scrollX);
+                scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+                scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
                 onOpenChange(false);
               }}
               hitSlop={12}
@@ -256,33 +291,22 @@ function FlyItem({
   const y0 = CHIP_Y0;
   const x1 = GRID_PAD + col * (cellW + GRID_GAP);
   const y1 = GRID_PAD + row * (cellW + GRID_GAP);
-  // Лёгкий сдвиг по индексу: первые иконки стартуют раньше.
-  const s = Math.min(index * 0.02, 0.3);
-  const e = Math.min(Math.max(0.85 + index * 0.02, s + 0.3), 1);
-  const adj = (cellW - CHIP_IMG) / 2;
-  const scale0 = CHIP_IMG / cellW;
-  const tx0 = x0 - x1 - adj;
-  const ty0 = y0 - y1 - adj;
-
+  const s = Math.min(index * 0.008, 0.08);
+  const e = Math.min(s + 0.72, 1);
   const flyStyle = useAnimatedStyle(() => {
     const t = interpolate(progress.value, [s, e], [0, 1], Extrapolation.CLAMP);
-    const inv = 1 - t;
+    const extra = ((cellW - CHIP_IMG) / 2) * t;
     return {
       transform: [
-        { translateX: tx0 * inv },
-        { translateY: ty0 * inv },
-        { scale: scale0 + (1 - scale0) * t },
+        { translateX: (x1 - x0) * t + extra },
+        { translateY: (y1 - y0) * t + extra },
+        { scale: 1 + ((cellW - CHIP_IMG) / CHIP_IMG) * t },
       ],
     };
   });
 
   return (
-    <Animated.View
-      style={[
-        styles.cell,
-        { left: x1, top: y1, width: cellW, height: cellW },
-        flyStyle,
-      ]}>
+    <Animated.View style={[styles.cell, { left: x0, top: y0, width: CHIP_IMG, height: CHIP_IMG }, flyStyle]}>
       <Pressable style={styles.tile} onPress={onPress} accessibilityRole="button" accessibilityLabel="Лук">
         {uri ? (
           <Image source={{ uri }} style={styles.tileImg} contentFit="cover" />

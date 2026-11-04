@@ -134,17 +134,38 @@ export function PrimerkaScreen() {
       // и свайп до контейнера не доходит.
       onMoveShouldSetPanResponderCapture: (_e, g) =>
         Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderGrant: () => {
+        galleryDrag.stopAnimation((value) => {
+          galleryOffset.current = typeof value === 'number' ? value : galleryOffset.current;
+        });
+      },
       onPanResponderMove: (_e, g) => {
         const max = Math.max(0, galleryContentW.current - galleryW.current);
         galleryDrag.setValue(Math.min(0, Math.max(-max, galleryOffset.current + g.dx)));
       },
       onPanResponderRelease: (_e, g) => {
         const max = Math.max(0, galleryContentW.current - galleryW.current);
-        galleryOffset.current = Math.min(0, Math.max(-max, galleryOffset.current + g.dx));
-        galleryDrag.setValue(galleryOffset.current);
+        const released = Math.min(0, Math.max(-max, galleryOffset.current + g.dx));
+        // Инерция: проекция по скорости + spring к clamp (у Animated.decay нет границ).
+        const projected = released + g.vx * 140;
+        const clamped = Math.min(0, Math.max(-max, projected));
+        galleryOffset.current = clamped;
+        Animated.spring(galleryDrag, {
+          toValue: clamped,
+          velocity: g.vx,
+          damping: 26,
+          stiffness: 200,
+          mass: 0.85,
+          useNativeDriver: true,
+        }).start();
       },
       onPanResponderTerminate: () => {
-        galleryDrag.setValue(galleryOffset.current);
+        galleryDrag.stopAnimation((value) => {
+          const max = Math.max(0, galleryContentW.current - galleryW.current);
+          const clamped = Math.min(0, Math.max(-max, typeof value === 'number' ? value : galleryOffset.current));
+          galleryOffset.current = clamped;
+          galleryDrag.setValue(clamped);
+        });
       },
     }),
   ).current;
@@ -250,8 +271,15 @@ export function PrimerkaScreen() {
   );
 
   useEffect(() => {
-    galleryDrag.setValue(0);
     galleryOffset.current = 0;
+    galleryDrag.stopAnimation();
+    Animated.spring(galleryDrag, {
+      toValue: 0,
+      damping: 28,
+      stiffness: 240,
+      mass: 0.85,
+      useNativeDriver: true,
+    }).start();
   }, [activeUid, galleryDrag]);
 
   const stageGesture = useMemo(() => {
@@ -1444,7 +1472,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     position: 'relative',
     zIndex: 80,
-    overflow: 'visible',
   },
   sheetBackdrop: {
     ...StyleSheet.absoluteFill,
@@ -1573,7 +1600,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     fontSize: 15,
     fontWeight: '500',
-    backgroundColor: '#fafafa',
+    backgroundColor: '#0а0а0а',
     color: primerkaColors.text,
     ...font,
   },

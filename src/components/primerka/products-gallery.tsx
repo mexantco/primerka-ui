@@ -4,19 +4,28 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Extrapolation,
   interpolate,
   interpolateColor,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withDecay,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
 import { slotLabelRu } from '@/lib/garment';
 import type { Product } from '@/lib/types';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
+
+/** Доскролл по триггеру (выбор лука / товара). */
+const SCROLL_TO_SPRING = { damping: 28, stiffness: 240, mass: 0.85 } as const;
+const SCROLL_RESET_MS = 280;
+/** Разворот: чуть быстрее прежнего и без отскока — жест не «залипает» на отпускании. */
+const OPEN_SPRING = { stiffness: 340, damping: 34, mass: 0.72 } as const;
 
 export const PRODUCTS_GRID_COLUMNS = 3;
 
@@ -39,6 +48,8 @@ const SECTION_GAP = 14;
 const FOOTER_H = 52;
 const INSERT_GAP = 10;
 const DEFAULT_EMBED_H = 168;
+/** Горизонтальный inset свёрнутой ленты — как `page.paddingHorizontal` на экране. */
+const COLLAPSED_INSET = 4;
 
 const CATEGORY_ORDER = [
   'top',
@@ -202,29 +213,56 @@ export function ProductsExpandBlock({
     return { cell, cells, titles, contentH, embedPos };
   }, [products, slotOf, winW, footerH, embed, embedAfterUid, embedH, expanded]);
 
+  const stripViewW = winW - COLLAPSED_INSET * 2;
+
   useEffect(() => {
     travel.value = Math.max(1, maxH - REST_H);
     count.value = products.length;
-    maxX.value = Math.max(0, STRIP_X + products.length * PITCH + TILE + 8 - winW);
+    maxX.value = Math.max(0, STRIP_X + products.length * PITCH + TILE + 8 - stripViewW);
     maxY.value = Math.max(0, plan.contentH - maxH);
-  }, [products.length, plan.contentH, winW, maxH, travel, maxX, maxY, count]);
+  }, [products.length, plan.contentH, stripViewW, maxH, travel, maxX, maxY, count]);
 
   const newestUid = products[0]?.uid ?? '';
+  const stripScrollReady = useRef(false);
   useEffect(() => {
     if (progress.value > 0.02) return;
     const idx = products.findIndex((p) => p.uid === (activeUid ?? newestUid));
     if (idx < 0) return;
-    scrollX.value = Math.min(
-      Math.max(0, STRIP_X + (idx + 1) * PITCH + TILE / 2 - winW / 3),
+    const target = Math.min(
+      Math.max(0, STRIP_X + (idx + 1) * PITCH + TILE / 2 - stripViewW / 3),
       maxX.value,
     );
-  }, [activeUid, newestUid, winW, progress, scrollX, maxX, products]);
+    cancelAnimation(scrollX);
+    if (!stripScrollReady.current) {
+      scrollX.value = target;
+      stripScrollReady.current = true;
+      return;
+    }
+    scrollX.value = withSpring(target, SCROLL_TO_SPRING);
+  }, [activeUid, newestUid, stripViewW, progress, scrollX, maxX, products]);
+
+  useEffect(() => {
+    if (expanded && embed && embedAfterUid == null) {
+      cancelAnimation(scrollY);
+      scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+    }
+  }, [expanded, embed, embedAfterUid, scrollY]);
+
+  const handleAddProduct = useCallback(() => {
+    if (expanded) {
+      cancelAnimation(scrollY);
+      scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+    }
+    onAddProduct();
+  }, [expanded, onAddProduct, scrollY]);
 
   const pan = useMemo(
     () =>
       Gesture.Pan()
         .minDistance(8)
         .onStart(() => {
+          cancelAnimation(scrollX);
+          cancelAnimation(scrollY);
           startP.value = progress.value;
           startX.value = scrollX.value;
           startY.value = scrollY.value;
@@ -262,15 +300,25 @@ export function ProductsExpandBlock({
             const open = v < -400 ? false : v > 400 ? true : progress.value > 0.5;
             progress.value = withSpring(open ? 1 : 0, {
               velocity: e.velocityY / Math.max(1, travel.value),
-              stiffness: 180,
-              damping: 24,
-              mass: 0.9,
+              ...OPEN_SPRING,
             });
             if (!open) {
-              scrollY.value = 0;
-              scrollX.value = 0;
+              scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+              scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
             }
             runOnJS(fireOpenChange)(open);
+          } else if (mode.value === MODE_SCROLL_X) {
+            scrollX.value = withDecay({
+              velocity: -e.velocityX,
+              clamp: [0, maxX.value],
+              deceleration: 0.998,
+            });
+          } else if (mode.value === MODE_SCROLL_Y) {
+            scrollY.value = withDecay({
+              velocity: -e.velocityY,
+              clamp: [0, maxY.value],
+              deceleration: 0.998,
+            });
           }
           mode.value = MODE_NONE;
         })
@@ -293,19 +341,36 @@ export function ProductsExpandBlock({
     ],
   );
 
-  const blockStyle = useAnimatedStyle(() => ({
-    height: interpolate(
+  const blockStyle = useAnimatedStyle(() => {
+    const inset = interpolate(
       progress.value,
       [0, 1],
-      [REST_H, Math.max(maxH, REST_H + 1)],
+      [COLLAPSED_INSET, 0],
       Extrapolation.CLAMP,
-    ),
-    backgroundColor: interpolateColor(
-      progress.value,
-      [0, 0.25],
-      ['rgba(244,244,245,0)', primerkaColors.pageBg],
-    ),
-  }));
+    );
+    return {
+      height: interpolate(
+        progress.value,
+        [0, 1],
+        [REST_H, Math.max(maxH, REST_H + 1)],
+        Extrapolation.CLAMP,
+      ),
+      left: inset,
+      right: inset,
+      // Совпадает с карточкой товаров, чтобы лента не рисовалась поверх скруглений.
+      borderRadius: interpolate(
+        progress.value,
+        [0, 0.2],
+        [primerkaLayout.radius, 0],
+        Extrapolation.CLAMP,
+      ),
+      backgroundColor: interpolateColor(
+        progress.value,
+        [0, 0.25],
+        ['rgba(244,244,245,0)', primerkaColors.pageBg],
+      ),
+    };
+  });
 
   const wrapStyle = useAnimatedStyle(() => ({
     // Лента прокручивается только в свёрнутом виде (множитель progress - 1),
@@ -321,10 +386,17 @@ export function ProductsExpandBlock({
     opacity: interpolate(progress.value, [0.55, 0.9], [0, 1], Extrapolation.CLAMP),
   }));
 
+  const plusStyle = useAnimatedStyle(() => ({
+    // В свёрнутом виде «+» едет вместе с лентой; в развёрнутом множитель 0 — кнопка на месте.
+    transform: [{ translateX: scrollX.value * (progress.value - 1) }],
+  }));
+
   const collapse = useCallback(() => {
-    progress.value = withSpring(0, { stiffness: 180, damping: 24, mass: 0.9 });
-    scrollY.value = 0;
-    scrollX.value = 0;
+    progress.value = withSpring(0, OPEN_SPRING);
+    cancelAnimation(scrollY);
+    cancelAnimation(scrollX);
+    scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+    scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
     fireOpenChange(false);
   }, [progress, scrollX, scrollY, fireOpenChange]);
 
@@ -386,15 +458,15 @@ export function ProductsExpandBlock({
             </Animated.View>
           </Animated.View>
 
-          <View style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }]}>
+          <Animated.View style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }, plusStyle]}>
             <Pressable
               style={styles.plusTile}
-              onPress={onAddProduct}
+              onPress={handleAddProduct}
               accessibilityRole="button"
               accessibilityLabel="Добавить товар">
               <Text style={styles.plusText}>+</Text>
             </Pressable>
-          </View>
+          </Animated.View>
 
           <Animated.View
             style={[styles.footerWrap, { height: footerH }, footerStyle]}
@@ -438,35 +510,30 @@ function FlyTile({
   onOpen: () => void;
   onToggle: () => void;
 }) {
+  // Layout-бокс остаётся плиткой ленты (в том числе за правым краем).
+  // Полёт — только transform, чтобы разворот не гонял layout каждый кадр.
   const stripX = STRIP_X + (index + 1) * PITCH;
-  const scale0 = TILE / cell;
-  const adj = (cell - TILE) / 2;
-  const dx = stripX - target.x - adj;
-  const dy = STRIP_TOP - target.y - adj;
-  const s = Math.min(index * 0.03, 0.34);
-  const e = Math.min(Math.max(0.86, s + 0.34), 1);
+  const s = Math.min(index * 0.008, 0.1);
+  const e = Math.min(s + 0.7, 1);
 
   const flyStyle = useAnimatedStyle(() => {
     const t = interpolate(progress.value, [s, e], [0, 1], Extrapolation.CLAMP);
-    const inv = 1 - t;
+    const extra = ((cell - TILE) / 2) * t;
     return {
       transform: [
-        { translateX: dx * inv },
-        // Вертикальный скролл сетки в покое равен нулю, поэтому компенсация
-        // не нужна: плитка возвращается ровно в ячейку ленты.
-        { translateY: dy * inv },
-        { scale: scale0 + (1 - scale0) * t },
+        { translateX: (target.x - stripX) * t + extra },
+        { translateY: (target.y - STRIP_TOP) * t + extra },
+        { scale: 1 + ((cell - TILE) / TILE) * t },
       ],
     };
   });
 
-  const k = cell / TILE;
-  const badge = Math.round(primerkaLayout.badgeSize * k);
-  const badgeOff = Math.round(5 * k);
   const inLook = lookIndex >= 0;
+  const badge = primerkaLayout.badgeSize;
 
   return (
-    <Animated.View style={[styles.cell, { left: target.x, top: target.y, width: cell, height: cell }, flyStyle]}>
+    <Animated.View
+      style={[styles.cell, { left: stripX, top: STRIP_TOP, width: TILE, height: TILE }, flyStyle]}>
       <Pressable
         style={[styles.tile, active && styles.tileActive, inLook && !active && styles.tileInLook]}
         onPress={onOpen}
@@ -482,8 +549,8 @@ function FlyTile({
         style={[
           styles.badge,
           {
-            top: badgeOff,
-            right: badgeOff,
+            top: 5,
+            right: 5,
             width: badge,
             height: badge,
             borderRadius: badge / 2,
@@ -505,13 +572,14 @@ function FlyTile({
 const styles = StyleSheet.create({
   block: {
     position: 'absolute',
-    left: 0,
-    right: 0,
     zIndex: 100,
     overflow: 'hidden',
   },
   fill: { flex: 1 },
-  items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, overflow: 'hidden' },
+  // Без overflow:hidden — иначе плитки с left > ширины экрана клипаются
+  // в локальных координатах и при translateX «не появляются» при скролле.
+  // Обрезку ленты/сетки делает styles.block.
+  items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
   plusWrap: { position: 'absolute', zIndex: 8 },
   embed: {
     position: 'absolute',
