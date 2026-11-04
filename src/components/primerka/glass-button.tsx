@@ -88,6 +88,6 @@ const styles = StyleSheet.create({
     fontFamily: primerkaFontFamily,
     fontSize: 14,
     fontWeight: '600',
-    color: primerkaColors.text,
+    color: '#fafafa',
   },
 });

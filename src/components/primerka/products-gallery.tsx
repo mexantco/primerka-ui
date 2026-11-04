@@ -167,13 +167,12 @@ export function ProductsExpandBlock({
     const cells = new Map<string, Cell>();
     const titles: SectionTitle[] = [];
     const showEmbed = expanded && !!embed;
-    const extra = showEmbed ? embedH + INSERT_GAP : 0;
     const insertAtPlus = showEmbed && embedAfterUid == null;
     const insertUid = showEmbed && embedAfterUid ? embedAfterUid : null;
+    const extra = insertUid ? embedH + INSERT_GAP : 0;
 
-    // Сетка начинается под неподвижной кнопкой «+», не наезжая на неё.
+    // Сетка начинается под полосой «+»; форма добавления в развороте — поверх «+», без сдвига сетки.
     let y = REST_H + GRID_PAD;
-    if (insertAtPlus) y += extra;
 
     let insertRowY: number | null = null;
     for (const [slot, list] of ordered) {
@@ -204,7 +203,7 @@ export function ProductsExpandBlock({
     }
 
     const embedPos = insertAtPlus
-      ? { x: GRID_PAD, y: REST_H + GRID_PAD, w: winW - GRID_PAD * 2 }
+      ? { x: STRIP_X, y: STRIP_TOP, w: winW - STRIP_X - GRID_PAD }
       : insertRowY != null
         ? { x: GRID_PAD, y: insertRowY + cell + GRID_GAP, w: winW - GRID_PAD * 2 }
         : null;
@@ -241,20 +240,11 @@ export function ProductsExpandBlock({
     scrollX.value = withSpring(target, SCROLL_TO_SPRING);
   }, [activeUid, newestUid, stripViewW, progress, scrollX, maxX, products]);
 
-  useEffect(() => {
-    if (expanded && embed && embedAfterUid == null) {
-      cancelAnimation(scrollY);
-      scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
-    }
-  }, [expanded, embed, embedAfterUid, scrollY]);
-
   const handleAddProduct = useCallback(() => {
-    if (expanded) {
-      cancelAnimation(scrollY);
-      scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
-    }
     onAddProduct();
-  }, [expanded, onAddProduct, scrollY]);
+  }, [onAddProduct]);
+
+  const showAddEmbed = expanded && !!embed && embedAfterUid == null;
 
   const pan = useMemo(
     () =>
@@ -459,13 +449,15 @@ export function ProductsExpandBlock({
           </Animated.View>
 
           <Animated.View style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }, plusStyle]}>
-            <Pressable
-              style={styles.plusTile}
-              onPress={handleAddProduct}
-              accessibilityRole="button"
-              accessibilityLabel="Добавить товар">
-              <Text style={styles.plusText}>+</Text>
-            </Pressable>
+            {!showAddEmbed ? (
+              <Pressable
+                style={styles.plusTile}
+                onPress={handleAddProduct}
+                accessibilityRole="button"
+                accessibilityLabel="Добавить товар">
+                <Text style={styles.plusText}>+</Text>
+              </Pressable>
+            ) : null}
           </Animated.View>
 
           <Animated.View
@@ -583,7 +575,7 @@ const styles = StyleSheet.create({
   plusWrap: { position: 'absolute', zIndex: 8 },
   embed: {
     position: 'absolute',
-    zIndex: 4,
+    zIndex: 12,
     backgroundColor: primerkaColors.surface,
     borderRadius: primerkaLayout.radius,
     borderWidth: 1,

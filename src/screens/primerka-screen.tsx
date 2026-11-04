@@ -590,7 +590,6 @@ export function PrimerkaScreen() {
               </View>
               <View style={styles.stageIcons}>
                 <GlassIconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
-                {personHash ? <GlassIconBtn label="Кадр" icon="crop-outline" onPress={openRecrop} /> : null}
                 {personHash ? (
                   <GlassIconBtn
                     label="Оригинал"
@@ -851,6 +850,7 @@ export function PrimerkaScreen() {
             style={[styles.input, { minHeight: 88 }]}
             multiline
             placeholder="Дополнение к промпту (англ.)"
+            placeholderTextColor={primerkaColors.placeholder}
             value={regenExtra}
             onChangeText={setRegenExtra}
           />
@@ -1302,6 +1302,7 @@ function ProductSheetFields({
           <TextInput
             style={styles.input}
             placeholder="Ссылка Wildberries"
+            placeholderTextColor={primerkaColors.placeholder}
             value={addUrl}
             onChangeText={setAddUrl}
             autoCapitalize="none"
@@ -1329,6 +1330,7 @@ function ProductSheetFields({
               <TextInput
                 style={styles.input}
                 placeholder="Ссылка на товар (необязательно)"
+                placeholderTextColor={primerkaColors.placeholder}
                 value={manualLink}
                 onChangeText={setManualLink}
                 autoCapitalize="none"
@@ -1600,7 +1602,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     fontSize: 15,
     fontWeight: '500',
-    backgroundColor: '#0а0а0а',
+    backgroundColor: primerkaColors.surface,
     color: primerkaColors.text,
     ...font,
   },
