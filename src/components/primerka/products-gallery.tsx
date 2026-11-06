@@ -7,9 +7,9 @@ import Animated, {
   cancelAnimation,
   Extrapolation,
   interpolate,
-  interpolateColor,
   runOnJS,
   useAnimatedStyle,
+  useAnimatedReaction,
   useSharedValue,
   withDecay,
   withSpring,
@@ -17,6 +17,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { APP_BACKGROUND_SOURCE } from '@/components/primerka/app-background';
 import { slotLabelRu } from '@/lib/garment';
 import type { Product } from '@/lib/types';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
@@ -48,8 +49,12 @@ const SECTION_GAP = 14;
 const FOOTER_H = 52;
 const INSERT_GAP = 10;
 const DEFAULT_EMBED_H = 168;
-/** Горизонтальный inset свёрнутой ленты — как `page.paddingHorizontal` на экране. */
-const COLLAPSED_INSET = 4;
+
+function isSingleLookToggle(prev: string[], next: string[]) {
+  if (Math.abs(prev.length - next.length) !== 1) return false;
+  const [shorter, longer] = prev.length < next.length ? [prev, next] : [next, prev];
+  return shorter.every((id) => longer.includes(id));
+}
 
 const CATEGORY_ORDER = [
   'top',
@@ -77,6 +82,8 @@ type Props = {
   products: Product[];
   lookSelected: string[];
   activeUid: string | null;
+  /** Приглушить остальные плитки (только когда открыт блок товара). */
+  dimOthers?: boolean;
   slotOf: (uid: string) => string;
   uriFor: (uid: string) => string | null;
   maxH: number;
@@ -86,6 +93,8 @@ type Props = {
   onToggleLook: (uid: string) => void;
   onAddProduct: () => void;
   onOpenChange: (open: boolean) => void;
+  /** progress > 0 — разворот начался (для отключения тяжёлых overlay на сцене). */
+  onExpandVisualChange?: (expanded: boolean) => void;
   /** Развёрнута ли галерея — в этом режиме внутри показывается карточка/добавление. */
   expanded: boolean;
   /**
@@ -106,6 +115,7 @@ export function ProductsExpandBlock({
   products,
   lookSelected,
   activeUid,
+  dimOthers = false,
   slotOf,
   uriFor,
   maxH,
@@ -115,6 +125,7 @@ export function ProductsExpandBlock({
   onToggleLook,
   onAddProduct,
   onOpenChange,
+  onExpandVisualChange,
   expanded,
   embed,
   embedAfterUid,
@@ -124,6 +135,11 @@ export function ProductsExpandBlock({
   openChangeRef.current = onOpenChange;
   const fireOpenChange = useRef((open: boolean) => {
     openChangeRef.current(open);
+  }).current;
+  const expandVisualRef = useRef(onExpandVisualChange);
+  expandVisualRef.current = onExpandVisualChange;
+  const fireExpandVisual = useRef((expanded: boolean) => {
+    expandVisualRef.current?.(expanded);
   }).current;
 
   const progress = useSharedValue(0);
@@ -137,12 +153,26 @@ export function ProductsExpandBlock({
   const maxX = useSharedValue(0);
   const maxY = useSharedValue(0);
   const count = useSharedValue(0);
+  const topBarH = useSharedValue(REST_H);
+  const footerClip = useSharedValue(footerH);
 
   // Футер фиксированной высоты: под ним уходит safe-area, поэтому он прилипает
   // к нижней грани экрана, а контент остаётся над home-индикатором.
   const footerPad = Math.max(12, bottomPad);
   const footerH = FOOTER_H + footerPad;
   const [embedH, setEmbedH] = useState(DEFAULT_EMBED_H);
+
+  useAnimatedReaction(
+    () => progress.value > 0.02,
+    (expanded, prev) => {
+      if (prev === null || expanded === prev) return;
+      runOnJS(fireExpandVisual)(expanded);
+    },
+  );
+
+  useEffect(() => {
+    if (!visible) fireExpandVisual(false);
+  }, [visible, fireExpandVisual]);
 
   const plan = useMemo(() => {
     const cell = Math.max(
@@ -169,10 +199,13 @@ export function ProductsExpandBlock({
     const showEmbed = expanded && !!embed;
     const insertAtPlus = showEmbed && embedAfterUid == null;
     const insertUid = showEmbed && embedAfterUid ? embedAfterUid : null;
-    const extra = insertUid ? embedH + INSERT_GAP : 0;
+    // Форма «+» закреплена в вьюпорте (не в скролле) — резервируем высоту под ней.
+    // Карточка товара — внутри скролла под выбранной плиткой.
+    const plusReserve = insertAtPlus ? Math.max(TILE, embedH) + INSERT_GAP : TILE;
+    const rowExtra = insertUid ? embedH + INSERT_GAP : 0;
+    const topBarH = STRIP_TOP + plusReserve;
 
-    // Сетка начинается под полосой «+»; форма добавления в развороте — поверх «+», без сдвига сетки.
-    let y = REST_H + GRID_PAD;
+    let y = topBarH + GRID_PAD;
 
     let insertRowY: number | null = null;
     for (const [slot, list] of ordered) {
@@ -192,53 +225,71 @@ export function ProductsExpandBlock({
       y += rows * (cell + GRID_GAP) + SECTION_GAP;
     }
 
-    if (insertRowY != null && extra > 0) {
+    if (insertRowY != null && rowExtra > 0) {
       for (const c of cells.values()) {
-        if (c.y > insertRowY) c.y += extra;
+        if (c.y > insertRowY) c.y += rowExtra;
       }
       for (const t of titles) {
-        if (t.y > insertRowY) t.y += extra;
+        if (t.y > insertRowY) t.y += rowExtra;
       }
-      y += extra;
+      y += rowExtra;
     }
 
-    const embedPos = insertAtPlus
-      ? { x: STRIP_X, y: STRIP_TOP, w: winW - STRIP_X - GRID_PAD }
-      : insertRowY != null
+    // Только карточка товара в скролле; форма добавления рисуется вне items.
+    const embedPos =
+      insertUid && insertRowY != null
         ? { x: GRID_PAD, y: insertRowY + cell + GRID_GAP, w: winW - GRID_PAD * 2 }
         : null;
 
-    const contentH = Math.max(REST_H, y - SECTION_GAP + GRID_PAD + footerH);
-    return { cell, cells, titles, contentH, embedPos };
+    const contentBottom = Math.max(topBarH, y - SECTION_GAP + GRID_PAD);
+    return { cell, cells, titles, contentBottom, topBarH, embedPos, insertAtPlus };
   }, [products, slotOf, winW, footerH, embed, embedAfterUid, embedH, expanded]);
 
-  const stripViewW = winW - COLLAPSED_INSET * 2;
+  const stripViewW = winW;
 
   useEffect(() => {
     travel.value = Math.max(1, maxH - REST_H);
     count.value = products.length;
     maxX.value = Math.max(0, STRIP_X + products.length * PITCH + TILE + 8 - stripViewW);
-    maxY.value = Math.max(0, plan.contentH - maxH);
-  }, [products.length, plan.contentH, stripViewW, maxH, travel, maxX, maxY, count]);
+    topBarH.value = plan.topBarH;
+    footerClip.value = footerH;
+    // В развороте видно [topBarH, maxH - footerH]; скролл до низа контента.
+    maxY.value = Math.max(0, plan.contentBottom - (maxH - footerH));
+  }, [
+    products.length,
+    plan.contentBottom,
+    plan.topBarH,
+    stripViewW,
+    maxH,
+    footerH,
+    travel,
+    maxX,
+    maxY,
+    count,
+    topBarH,
+    footerClip,
+  ]);
 
-  const newestUid = products[0]?.uid ?? '';
-  const stripScrollReady = useRef(false);
+  // Доскролл ленты только при смене лука целиком, не при тапе по плитке и не при одной галочке.
+  const lookKey = lookSelected.join('+');
+  const prevLookKey = useRef(lookKey);
   useEffect(() => {
-    if (progress.value > 0.02) return;
-    const idx = products.findIndex((p) => p.uid === (activeUid ?? newestUid));
+    const prev = prevLookKey.current;
+    prevLookKey.current = lookKey;
+    if (prev === lookKey || progress.value > 0.02) return;
+    const prevIds = prev ? prev.split('+') : [];
+    if (isSingleLookToggle(prevIds, lookSelected)) return;
+    const focusUid = lookSelected[0];
+    if (!focusUid) return;
+    const idx = products.findIndex((p) => p.uid === focusUid);
     if (idx < 0) return;
     const target = Math.min(
       Math.max(0, STRIP_X + (idx + 1) * PITCH + TILE / 2 - stripViewW / 3),
       maxX.value,
     );
     cancelAnimation(scrollX);
-    if (!stripScrollReady.current) {
-      scrollX.value = target;
-      stripScrollReady.current = true;
-      return;
-    }
     scrollX.value = withSpring(target, SCROLL_TO_SPRING);
-  }, [activeUid, newestUid, stripViewW, progress, scrollX, maxX, products]);
+  }, [lookKey, lookSelected, stripViewW, progress, scrollX, maxX, products]);
 
   const handleAddProduct = useCallback(() => {
     onAddProduct();
@@ -249,7 +300,7 @@ export function ProductsExpandBlock({
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .minDistance(8)
+        .minDistance(16)
         .onStart(() => {
           cancelAnimation(scrollX);
           cancelAnimation(scrollY);
@@ -268,7 +319,7 @@ export function ProductsExpandBlock({
               mode.value = MODE_PROGRESS;
             } else if (Math.abs(dx) > Math.abs(dy)) {
               mode.value = MODE_SCROLL_X;
-            } else if (dy > 8 && count.value > 0) {
+            } else if (dy > 28 && count.value > 0) {
               mode.value = MODE_PROGRESS;
               runOnJS(fireOpenChange)(true);
             } else {
@@ -294,7 +345,6 @@ export function ProductsExpandBlock({
             });
             if (!open) {
               scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
-              scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
             }
             runOnJS(fireOpenChange)(open);
           } else if (mode.value === MODE_SCROLL_X) {
@@ -331,36 +381,14 @@ export function ProductsExpandBlock({
     ],
   );
 
-  const blockStyle = useAnimatedStyle(() => {
-    const inset = interpolate(
+  const blockStyle = useAnimatedStyle(() => ({
+    height: interpolate(
       progress.value,
       [0, 1],
-      [COLLAPSED_INSET, 0],
+      [REST_H, Math.max(maxH, REST_H + 1)],
       Extrapolation.CLAMP,
-    );
-    return {
-      height: interpolate(
-        progress.value,
-        [0, 1],
-        [REST_H, Math.max(maxH, REST_H + 1)],
-        Extrapolation.CLAMP,
-      ),
-      left: inset,
-      right: inset,
-      // Совпадает с карточкой товаров, чтобы лента не рисовалась поверх скруглений.
-      borderRadius: interpolate(
-        progress.value,
-        [0, 0.2],
-        [primerkaLayout.radius, 0],
-        Extrapolation.CLAMP,
-      ),
-      backgroundColor: interpolateColor(
-        progress.value,
-        [0, 0.25],
-        ['rgba(244,244,245,0)', primerkaColors.pageBg],
-      ),
-    };
-  });
+    ),
+  }));
 
   const wrapStyle = useAnimatedStyle(() => ({
     // Лента прокручивается только в свёрнутом виде (множитель progress - 1),
@@ -370,6 +398,15 @@ export function ProductsExpandBlock({
       { translateX: scrollX.value * (progress.value - 1) },
       { translateY: -scrollY.value * progress.value },
     ],
+  }));
+
+  const viewportStyle = useAnimatedStyle(() => ({
+    top: interpolate(progress.value, [0, 1], [0, topBarH.value], Extrapolation.CLAMP),
+    bottom: interpolate(progress.value, [0, 1], [0, footerClip.value], Extrapolation.CLAMP),
+  }));
+
+  const itemsShiftStyle = useAnimatedStyle(() => ({
+    top: interpolate(progress.value, [0, 1], [0, -topBarH.value], Extrapolation.CLAMP),
   }));
 
   const footerStyle = useAnimatedStyle(() => ({
@@ -386,7 +423,6 @@ export function ProductsExpandBlock({
     cancelAnimation(scrollY);
     cancelAnimation(scrollX);
     scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
-    scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
     fireOpenChange(false);
   }, [progress, scrollX, scrollY, fireOpenChange]);
 
@@ -394,13 +430,34 @@ export function ProductsExpandBlock({
     opacity: interpolate(progress.value, [0.45, 0.85], [0, 1], Extrapolation.CLAMP),
   }));
 
+  // Фон появляется только при развороте; в свёрнутом виде галерея прозрачная.
+  const bgStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.12, 1], [0, 1, 1], Extrapolation.CLAMP),
+  }));
+
   if (!visible) return null;
 
   return (
     <Animated.View style={[styles.block, { top: topInset }, blockStyle]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.expandBg, { width: winW, height: maxH }, bgStyle]}>
+        <Image
+          source={APP_BACKGROUND_SOURCE}
+          style={{ width: winW, height: maxH }}
+          contentFit="fill"
+        />
+      </Animated.View>
       <GestureDetector gesture={pan}>
         <View style={styles.fill}>
-          <Animated.View style={[styles.items, wrapStyle]}>
+          <Animated.View style={[styles.viewport, viewportStyle]}>
+          <Animated.View
+            style={[
+              styles.items,
+              { height: Math.max(maxH, plan.contentBottom) },
+              itemsShiftStyle,
+              wrapStyle,
+            ]}>
             {products.map((p, i) => {
               const target = plan.cells.get(p.uid);
               if (!target) return null;
@@ -414,6 +471,7 @@ export function ProductsExpandBlock({
                   uri={uriFor(p.uid)}
                   lookIndex={lookSelected.indexOf(p.uid)}
                   active={p.uid === activeUid}
+                  dimmed={dimOthers && !!activeUid && p.uid !== activeUid}
                   onOpen={() => onOpenProduct(p.uid)}
                   onToggle={() => onToggleLook(p.uid)}
                 />
@@ -447,9 +505,20 @@ export function ProductsExpandBlock({
               ))}
             </Animated.View>
           </Animated.View>
+          </Animated.View>
 
+          {/* «+» и форма добавления — вне скролла: всегда на месте кнопки в вьюпорте. */}
           <Animated.View style={[styles.plusWrap, { left: STRIP_X, top: STRIP_TOP }, plusStyle]}>
-            {!showAddEmbed ? (
+            {showAddEmbed ? (
+              <View
+                style={[styles.embed, styles.addEmbedPinned, { width: winW - STRIP_X - GRID_PAD }]}
+                onLayout={(e) => {
+                  const h = Math.ceil(e.nativeEvent.layout.height);
+                  if (h > 0 && Math.abs(h - embedH) > 1) setEmbedH(h);
+                }}>
+                {embed}
+              </View>
+            ) : (
               <Pressable
                 style={styles.plusTile}
                 onPress={handleAddProduct}
@@ -457,12 +526,12 @@ export function ProductsExpandBlock({
                 accessibilityLabel="Добавить товар">
                 <Text style={styles.plusText}>+</Text>
               </Pressable>
-            ) : null}
+            )}
           </Animated.View>
 
           <Animated.View
             style={[styles.footerWrap, { height: footerH }, footerStyle]}
-            pointerEvents="box-none">
+            pointerEvents={expanded ? 'box-none' : 'none'}>
             <View style={styles.footerBar} pointerEvents="none" />
             <Pressable
               style={[styles.footerRow, { height: footerH, paddingBottom: footerPad }]}
@@ -489,6 +558,7 @@ function FlyTile({
   uri,
   lookIndex,
   active,
+  dimmed,
   onOpen,
   onToggle,
 }: {
@@ -499,6 +569,7 @@ function FlyTile({
   uri: string | null;
   lookIndex: number;
   active: boolean;
+  dimmed: boolean;
   onOpen: () => void;
   onToggle: () => void;
 }) {
@@ -525,7 +596,11 @@ function FlyTile({
 
   return (
     <Animated.View
-      style={[styles.cell, { left: stripX, top: STRIP_TOP, width: TILE, height: TILE }, flyStyle]}>
+      style={[
+        styles.cell,
+        { left: stripX, top: STRIP_TOP, width: TILE, height: TILE, opacity: dimmed ? 0.35 : 1 },
+        flyStyle,
+      ]}>
       <Pressable
         style={[styles.tile, active && styles.tileActive, inLook && !active && styles.tileInLook]}
         onPress={onOpen}
@@ -564,33 +639,47 @@ function FlyTile({
 const styles = StyleSheet.create({
   block: {
     position: 'absolute',
+    left: 0,
+    right: 0,
     zIndex: 100,
     overflow: 'hidden',
   },
+  expandBg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
   fill: { flex: 1 },
+  viewport: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+  },
   // Без overflow:hidden — иначе плитки с left > ширины экрана клипаются
   // в локальных координатах и при translateX «не появляются» при скролле.
-  // Обрезку ленты/сетки делает styles.block.
-  items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
-  plusWrap: { position: 'absolute', zIndex: 8 },
+  items: { position: 'absolute', left: 0, right: 0 },
+  plusWrap: { position: 'absolute', zIndex: 20 },
   embed: {
     position: 'absolute',
     zIndex: 12,
-    backgroundColor: primerkaColors.surface,
+    backgroundColor: 'transparent',
     borderRadius: primerkaLayout.radius,
-    borderWidth: 1,
-    borderColor: primerkaColors.border,
     overflow: 'hidden',
+  },
+  addEmbedPinned: {
+    position: 'relative',
+    left: 0,
+    top: 0,
+    zIndex: 20,
   },
   plusTile: {
     width: TILE,
     height: TILE,
     borderRadius: primerkaLayout.radius,
-    borderWidth: 2,
-    borderColor: primerkaColors.border,
-    backgroundColor: '#f4f4f5',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   plusText: { fontSize: 32, color: '#52525b', fontWeight: '300' },
   cell: { position: 'absolute' },
@@ -598,15 +687,13 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     borderRadius: primerkaLayout.radius,
-    borderWidth: 2,
-    borderColor: primerkaColors.border,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#f4f4f5',
+    backgroundColor: 'transparent',
   },
-  tileActive: { borderColor: primerkaColors.accent },
-  tileInLook: { borderColor: primerkaColors.lookGreen },
+  tileActive: { opacity: 1 },
+  tileInLook: { opacity: 0.95 },
   tileImg: { width: '100%', height: '100%' },
   tileEmpty: { fontSize: 20, color: '#52525b' },
   badge: {
@@ -657,9 +744,7 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(244,244,245,0.97)',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(0,0,0,0.1)',
+    backgroundColor: 'transparent',
   },
   footerRow: {
     position: 'absolute',

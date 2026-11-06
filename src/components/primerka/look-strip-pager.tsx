@@ -58,23 +58,29 @@ export function useLookStripPager({
   );
 
   const focusSyncReady = useRef(false);
-  useLayoutEffect(() => {
-    if (busy.current || width <= 0 || !keys.length) return;
-    if (skipFocusSync.current) {
-      skipFocusSync.current = false;
-      return;
-    }
+  const widthRef = useRef(0);
+  // Выравнивание до отрисовки: иначе первый кадр с width=0 или с другой шириной
+  // оставляет соседний лук в окне.
+  if (width > 0 && keys.length && !busy.current) {
     const si = stripIndexForFocus(keys, focusKey);
-    if (si === stripIndexRef.current && focusSyncReady.current) return;
-    if (!focusSyncReady.current) {
+    const widthChanged = widthRef.current !== width;
+    if (!focusSyncReady.current || widthChanged || skipFocusSync.current) {
       stripIndexRef.current = si;
       drag.setValue(-si * width);
       focusSyncReady.current = true;
-      return;
+      widthRef.current = width;
+      skipFocusSync.current = false;
     }
-    // Выбор лука из ленты / галереи — доскролл сцены анимированно.
-    snapTo(si, true);
-  }, [drag, focusKey, keys, snapTo, width]);
+  }
+  useLayoutEffect(() => {
+    if (busy.current || width <= 0 || !keys.length) return;
+    const si = stripIndexForFocus(keys, focusKey);
+    if (si === stripIndexRef.current && widthRef.current === width) return;
+    stripIndexRef.current = si;
+    widthRef.current = width;
+    focusSyncReady.current = true;
+    snapTo(si, focusSyncReady.current);
+  }, [focusKey, keys, snapTo, width]);
 
   const onPan = useCallback(
     (dx: number) => {
@@ -167,16 +173,21 @@ export function useOrigNeighborPager({
   const looped = keys.length >= 2;
 
   const origSyncReady = useRef(false);
-  useLayoutEffect(() => {
-    if (!active || busy.current || width <= 0) return;
+  const widthRef = useRef(0);
+  if (active && width > 0 && !busy.current) {
     const si = looped ? 1 : 0;
-    if (!origSyncReady.current) {
+    const widthChanged = widthRef.current !== width;
+    if (!origSyncReady.current || widthChanged) {
       stripIndexRef.current = si;
       drag.setValue(-si * width);
       origSyncReady.current = true;
-      return;
+      widthRef.current = width;
     }
-    if (si === stripIndexRef.current) return;
+  }
+  useLayoutEffect(() => {
+    if (!active || busy.current || width <= 0) return;
+    const si = looped ? 1 : 0;
+    if (si === stripIndexRef.current && widthRef.current === width) return;
     stripIndexRef.current = si;
     busy.current = true;
     Animated.timing(drag, {
@@ -269,7 +280,8 @@ export function LookStripRow({
     for (const key of stripKeys) {
       if (key === '__original__') continue;
       const uri = uriForKey(key);
-      if (uri) void Image.prefetch(uri);
+      // prefetch только для http(s) — file/data/require падают в ImageModule.prefetch
+      if (uri && /^https?:\/\//i.test(uri)) void Image.prefetch(uri);
     }
   }, [stripKeys, uriForKey]);
 

@@ -2,8 +2,8 @@ import { Platform } from 'react-native';
 
 /** Визуальные токены из static/index.html */
 export const primerkaColors = {
-  pageBg: '#f4f4f5',
-  surface: '#ffffff',
+  pageBg: 'transparent',
+  surface: 'transparent',
   text: '#111111',
   textMuted: '#444444',
   textSecondary: '#71717a',

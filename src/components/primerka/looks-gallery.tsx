@@ -9,6 +9,7 @@ import Animated, {
   interpolate,
   runOnJS,
   useAnimatedStyle,
+  useAnimatedReaction,
   useSharedValue,
   withDecay,
   withSpring,
@@ -16,6 +17,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { APP_BACKGROUND_SOURCE } from '@/components/primerka/app-background';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
 const SCROLL_TO_SPRING = { damping: 28, stiffness: 240, mass: 0.85 } as const;
@@ -47,6 +49,7 @@ type Props = {
   /** Скрыт, когда открыта другая галерея. */
   visible: boolean;
   onOpenChange: (open: boolean) => void;
+  onExpandVisualChange?: (expanded: boolean) => void;
   keys: string[];
   focusKey: string;
   uriForKey: (key: string) => string | null;
@@ -67,6 +70,7 @@ type Props = {
 export function LooksExpandBlock({
   visible,
   onOpenChange,
+  onExpandVisualChange,
   keys,
   focusKey,
   uriForKey,
@@ -81,6 +85,11 @@ export function LooksExpandBlock({
   const fireOpenChange = useRef((open: boolean) => {
     openChangeRef.current(open);
   }).current;
+  const expandVisualRef = useRef(onExpandVisualChange);
+  expandVisualRef.current = onExpandVisualChange;
+  const fireExpandVisual = useRef((expanded: boolean) => {
+    expandVisualRef.current?.(expanded);
+  }).current;
 
   const progress = useSharedValue(0);
   const scrollX = useSharedValue(0);
@@ -92,6 +101,18 @@ export function LooksExpandBlock({
   const travel = useSharedValue(1);
   const maxX = useSharedValue(0);
   const maxY = useSharedValue(0);
+
+  useAnimatedReaction(
+    () => progress.value > 0.02,
+    (expanded, prev) => {
+      if (prev === null || expanded === prev) return;
+      runOnJS(fireExpandVisual)(expanded);
+    },
+  );
+
+  useEffect(() => {
+    if (!visible) fireExpandVisual(false);
+  }, [visible, fireExpandVisual]);
 
   const cellW = useMemo(() => {
     const inner = winW - GRID_PAD * 2 - GRID_GAP * (GALLERY_COLUMNS - 1);
@@ -221,10 +242,24 @@ export function LooksExpandBlock({
     opacity: interpolate(progress.value, [0.55, 0.9], [0, 1], Extrapolation.CLAMP),
   }));
 
+  // Фон появляется только при развороте; в свёрнутом виде галерея прозрачная.
+  const bgStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.12, 1], [0, 1, 1], Extrapolation.CLAMP),
+  }));
+
   if (!visible) return null;
 
   return (
     <Animated.View style={[styles.block, blockStyle]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.expandBg, { width: winW, height: maxH }, bgStyle]}>
+        <Image
+          source={APP_BACKGROUND_SOURCE}
+          style={{ width: winW, height: maxH }}
+          contentFit="fill"
+        />
+      </Animated.View>
       <GestureDetector gesture={pan}>
         <View style={styles.fill}>
           <Animated.View style={[styles.items, wrapStyle]}>
@@ -235,7 +270,6 @@ export function LooksExpandBlock({
                 progress={progress}
                 cellW={cellW}
                 uri={uriForKey(key)}
-                focused={key === focusKey}
                 onPress={() => {
                   if (progress.value > 0.5) onOpenLook(key);
                   else onSelectLook(key);
@@ -275,14 +309,12 @@ function FlyItem({
   progress,
   cellW,
   uri,
-  focused,
   onPress,
 }: {
   index: number;
   progress: SharedValue<number>;
   cellW: number;
   uri: string | null;
-  focused: boolean;
   onPress: () => void;
 }) {
   const col = index % GALLERY_COLUMNS;
@@ -313,7 +345,6 @@ function FlyItem({
         ) : (
           <View style={styles.tileEmpty} />
         )}
-        {focused ? <View style={styles.focusRing} pointerEvents="none" /> : null}
       </Pressable>
     </Animated.View>
   );
@@ -325,8 +356,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 100,
-    backgroundColor: primerkaColors.pageBg,
+    backgroundColor: 'transparent',
     overflow: 'hidden',
+  },
+  expandBg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
   },
   fill: { flex: 1 },
   items: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
@@ -360,18 +396,8 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: primerkaLayout.radiusChip,
     overflow: 'hidden',
-    backgroundColor: primerkaColors.surface,
+    backgroundColor: 'transparent',
   },
   tileImg: { width: '100%', height: '100%' },
-  tileEmpty: { flex: 1, backgroundColor: primerkaColors.surface },
-  focusRing: {
-    position: 'absolute',
-    left: -3,
-    top: -3,
-    right: -3,
-    bottom: -3,
-    borderRadius: primerkaLayout.radiusChip + 3,
-    borderWidth: 2,
-    borderColor: primerkaColors.lookGreen,
-  },
+  tileEmpty: { flex: 1, backgroundColor: 'transparent' },
 });

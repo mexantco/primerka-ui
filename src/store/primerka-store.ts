@@ -278,15 +278,22 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   bootstrap: async () => {
     try {
       const health = await fetchHealth();
+      const routeraiOk = !!health.routerai;
       set({
         apiReachable: true,
         tryonGrokModel: health.tryon_grok_model || get().tryonGrokModel,
         tryonQwenModel: health.tryon_qwen_model || get().tryonQwenModel,
         tryonSeedreamModel: health.tryon_seedream_model || get().tryonSeedreamModel,
-        routeraiOk: !!health.routerai,
+        routeraiOk,
       });
+      if (!routeraiOk) {
+        showToast(
+          'Нет ключа RouterAI (routerai_key.txt или ROUTERAI_API_KEY) — примерка и «Лучший кадр» не работают.',
+        );
+      }
     } catch {
       set({ apiReachable: false, routeraiOk: false });
+      showToast('Нет связи с сервером');
     }
     try {
       let raw = await AsyncStorage.getItem(LS_PRODUCTS);
@@ -362,6 +369,15 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       get().syncStageFromSelection();
       if (!get().products.length) {
         void get().syncProductsFromLooks();
+      }
+      // Офлайн: фото персоны с API не откроется — сразу показываем первый локальный лук.
+      if (!get().apiReachable && get().stageFocus === '__original__' && !get().personPreviewUri) {
+        const looks = Object.entries(get().lookCache).filter(([, row]) => lookHasImage(row));
+        if (looks.length) {
+          looks.sort(([a], [b]) => a.localeCompare(b));
+          const [ck, row] = looks[0];
+          get().showResultRow(row, ck, { selectProducts: true });
+        }
       }
     } finally {
       set({ hydrated: true });

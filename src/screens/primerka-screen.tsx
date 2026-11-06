@@ -31,6 +31,7 @@ import {
 } from '@/components/primerka/look-strip-pager';
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
+import { AppBackground, AppSheetBackground } from '@/components/primerka/app-background';
 import { fetchPersons, getApiBase, personImageUrl, resolveMediaUrl } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
@@ -68,8 +69,6 @@ export function PrimerkaScreen() {
     tryonBusy,
     tryonFailComboKey,
     expandedCacheKey,
-    apiReachable,
-    routeraiOk,
     syncStageFromSelection,
     persistProducts,
     setAddMode,
@@ -116,6 +115,11 @@ export function PrimerkaScreen() {
   const [looksGalleryOpen, setLooksGalleryOpen] = useState(false);
   const [productsGalleryOpen, setProductsGalleryOpen] = useState(false);
   const [galleryEmbed, setGalleryEmbed] = useState<'add' | 'product' | null>(null);
+  const [productsGalleryVisual, setProductsGalleryVisual] = useState(false);
+  const [looksGalleryVisual, setLooksGalleryVisual] = useState(false);
+  const [productCardH, setProductCardH] = useState(PRODUCTS_STRIP_H + 12);
+  const [productSheetBodyH, setProductSheetBodyH] = useState(0);
+  const showStageGlass = !productsGalleryVisual && !looksGalleryVisual;
   const [fsOrigin, setFsOrigin] = useState<StageRect | null>(null);
   const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
   const sheetProgress = useRef(new Animated.Value(0)).current;
@@ -198,6 +202,17 @@ export function PrimerkaScreen() {
         outputRange: [0, productSheetMaxH],
       }),
     [productSheetMaxH, sheetProgress],
+  );
+
+  // Картинка всегда одного размера (лента + максимум панели). Анимируется только клип.
+  const productChromeBgImageH = productCardH + productSheetMaxH;
+  const productChromeBgClipH = useMemo(
+    () =>
+      sheetProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, productCardH + Math.max(productSheetBodyH, 1)],
+      }),
+    [productCardH, productSheetBodyH, sheetProgress],
   );
 
   const sheetShadowOpacity = useMemo(
@@ -416,8 +431,11 @@ export function PrimerkaScreen() {
 
   if (!hydrated) {
     return (
-      <View style={styles.boot}>
-        <Text style={styles.meta}>Загрузка…</Text>
+      <View style={styles.root}>
+        <AppBackground />
+        <View style={styles.boot}>
+          <Text style={styles.meta}>Загрузка…</Text>
+        </View>
       </View>
     );
   }
@@ -425,11 +443,23 @@ export function PrimerkaScreen() {
   const hasLooksBar = Object.keys(lookCache).length > 0;
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+    <View style={styles.root}>
+      <AppBackground />
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={[styles.page, { maxWidth: containerW, paddingBottom: bottomInset + 4 }]}>
-        <View style={styles.productsChrome}>
+        <View style={[styles.productsChrome, styles.productsChromeFullBleed]}>
           <View style={[styles.productUnified, showProductSheet && styles.productUnifiedOpen]}>
-            <View style={[styles.card, showProductSheet && styles.cardOpen]}>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.productChromeBg, { height: productChromeBgClipH }]}>
+              <AppSheetBackground style={{ height: productChromeBgImageH }} />
+            </Animated.View>
+            <View
+              style={[styles.card, showProductSheet && styles.cardOpen]}
+              onLayout={(e) => {
+                const h = Math.ceil(e.nativeEvent.layout.height);
+                if (h > 0 && h !== productCardH) setProductCardH(h);
+              }}>
             {/* Лента товаров рисуется в ProductsExpandBlock поверх этого места. */}
             <View style={{ height: PRODUCTS_STRIP_H }} />
             {slotWarn ? <Text style={styles.slotWarn}>{slotWarn}</Text> : null}
@@ -447,6 +477,11 @@ export function PrimerkaScreen() {
             pointerEvents={showProductSheet ? 'auto' : 'none'}
             accessibilityElementsHidden={!showProductSheet}
             importantForAccessibility={showProductSheet ? 'auto' : 'no-hide-descendants'}>
+            <View
+              onLayout={(e) => {
+                const h = Math.ceil(e.nativeEvent.layout.height);
+                if (h > 0 && h !== productSheetBodyH) setProductSheetBodyH(h);
+              }}>
             <ProductSheetFields
               compact={false}
               addMode={addMode}
@@ -494,6 +529,7 @@ export function PrimerkaScreen() {
               onToggleTitle={() => active && openProduct(active.uid, { toggle: true })}
               onSelectImage={(url) => active && selectProductImage(active.uid, url)}
             />
+            </View>
           </Animated.View>
           </View>
         </View>
@@ -501,30 +537,37 @@ export function PrimerkaScreen() {
         <View style={styles.tryonSection}>
           <View
             ref={stageRef}
-            style={[styles.stage, { minHeight: stageMin }]}
-            onLayout={(e) => {
-              const { width: w, height: h } = e.nativeEvent.layout;
-              setStageBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
-            }}>
+            style={[styles.stage, { minHeight: stageMin }]}>
             <GestureDetector gesture={stageGesture}>
-              <View style={{ flex: 1 }} collapsable={false}>
-                {stageImageUri && (stageBox.w > 0 || stageKeys.length >= 1) ? (
+              <View
+                style={{ flex: 1, overflow: 'hidden' }}
+                collapsable={false}
+                onLayout={(e) => {
+                  const { width: w, height: h } = e.nativeEvent.layout;
+                  setStageBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+                }}>
+                {stageImageUri && stageW > 0 ? (
                   stageSwipe ? (
                     <LookStripRow
                       stripKeys={stagePager.stripKeys}
-                      width={stageBox.w || width}
-                      height={stageBox.h || 240}
+                      width={stageW}
+                      height={stageBox.h || stageMin}
                       drag={stagePager.drag}
-                      uriForKey={(key) =>
-                        key === '__original__'
-                          ? resolveMediaUrl(stageImageUri) || stageImageUri
-                          : lookUri(lookCache[key])
-                      }
+                      uriForKey={(key) => {
+                        if (key === '__original__') {
+                          return holdOriginalUri || resolveMediaUrl(stageImageUri) || stageImageUri;
+                        }
+                        // Текущий фокус — stageImageUri (с cache-bust), иначе локальный/remote из кэша.
+                        if (key === stageFocus) {
+                          return resolveMediaUrl(stageImageUri) || stageImageUri || lookUri(lookCache[key]);
+                        }
+                        return lookUri(lookCache[key]);
+                      }}
                     />
                   ) : (
                     <Image
                       source={{ uri: resolveMediaUrl(stageImageUri) || stageImageUri }}
-                      style={{ width: stageBox.w || width, height: stageBox.h || 240 }}
+                      style={{ width: stageW, height: stageBox.h || stageMin }}
                       contentFit="contain"
                     />
                   )
@@ -563,6 +606,8 @@ export function PrimerkaScreen() {
               </View>
             ) : null}
             <View style={styles.stageOverlay} pointerEvents="box-none">
+              {showStageGlass ? (
+                <>
               <View style={styles.stageTextRow}>
                 {showLookAction && !hasCachedLook ? (
                   <GlassBtn label="Примерка" disabled={tryonBusy} onPress={() => runTryonRequest()} />
@@ -602,6 +647,8 @@ export function PrimerkaScreen() {
                   <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
                 ) : null}
               </View>
+                </>
+              ) : null}
             </View>
           </View>
 
@@ -621,15 +668,6 @@ export function PrimerkaScreen() {
           />
         </Animated.View>
 
-        {!apiReachable ? (
-          <Text style={styles.apiWarn}>
-            Нет связи с API ({getApiBase()}). Запустите в корне проекта: .venv/bin/python api_app.py
-          </Text>
-        ) : !routeraiOk ? (
-          <Text style={styles.apiWarn}>
-            Нет ключа RouterAI (routerai_key.txt или ROUTERAI_API_KEY) — примерка и «Лучший кадр» не работают.
-          </Text>
-        ) : null}
       </View>
 
       <ProductsExpandBlock
@@ -637,6 +675,7 @@ export function PrimerkaScreen() {
         products={products}
         lookSelected={lookSelected}
         activeUid={addMode ? null : activeUid}
+        dimOthers={(showProductSheet && !addMode) || galleryEmbed === 'product'}
         slotOf={productSlotOf}
         uriFor={productThumb}
         maxH={Math.max(240, height - insets.top)}
@@ -739,12 +778,14 @@ export function PrimerkaScreen() {
             closeProductPanel();
           }
         }}
+        onExpandVisualChange={setProductsGalleryVisual}
       />
 
       {hasLooksBar ? (
         <LooksExpandBlock
           visible={!productsGalleryOpen}
           onOpenChange={setLooksGalleryOpen}
+          onExpandVisualChange={setLooksGalleryVisual}
           keys={stageKeys}
           focusKey={stageFocus}
           uriForKey={(key) => lookUri(lookCache[key])}
@@ -893,6 +934,7 @@ export function PrimerkaScreen() {
         }}
       />
     </SafeAreaView>
+    </View>
   );
 }
 
@@ -1457,7 +1499,8 @@ function Btn({
 const font = { fontFamily: primerkaFontFamily };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: primerkaColors.pageBg },
+  root: { flex: 1 },
+  safe: { flex: 1, backgroundColor: 'transparent' },
   boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   page: {
     flex: 1,
@@ -1475,6 +1518,9 @@ const styles = StyleSheet.create({
     position: 'relative',
     zIndex: 80,
   },
+  productsChromeFullBleed: {
+    marginHorizontal: -4,
+  },
   sheetBackdrop: {
     ...StyleSheet.absoluteFill,
     zIndex: 40,
@@ -1485,7 +1531,16 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   productUnifiedOpen: {
-    backgroundColor: primerkaColors.surface,
+    overflow: 'visible',
+  },
+  productChromeBg: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    zIndex: 0,
+    overflow: 'hidden',
+    borderRadius: 0,
   },
   productSheetWrap: {
     position: 'absolute',
@@ -1494,19 +1549,10 @@ const styles = StyleSheet.create({
     top: '100%',
     marginTop: -1,
     overflow: 'hidden',
-    backgroundColor: primerkaColors.surface,
-    borderTopWidth: 0,
-    borderTopLeftRadius: 0,
-    borderTopRightRadius: 0,
+    backgroundColor: 'transparent',
     zIndex: 3,
   },
   productSheetWrapOpen: {
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: primerkaColors.border,
-    borderBottomLeftRadius: primerkaLayout.radius,
-    borderBottomRightRadius: primerkaLayout.radius,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
     shadowRadius: 20,
@@ -1519,19 +1565,17 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   card: {
-    backgroundColor: primerkaColors.surface,
-    borderRadius: primerkaLayout.radius,
-    borderWidth: 1,
-    borderColor: primerkaColors.border,
+    position: 'relative',
+    zIndex: 1,
+    backgroundColor: 'transparent',
+    borderRadius: 0,
     paddingTop: 6,
     paddingBottom: 6,
     paddingHorizontal: 8,
   },
   cardOpen: {
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
-    borderBottomWidth: 0,
     zIndex: 2,
+    borderRadius: 0,
   },
   strip: {
     flexGrow: 0,
@@ -1546,19 +1590,13 @@ const styles = StyleSheet.create({
     width: primerkaLayout.stripSize,
     height: primerkaLayout.stripSize,
     borderRadius: primerkaLayout.radius,
-    borderWidth: 2,
-    borderColor: primerkaColors.border,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#f4f4f5',
+    backgroundColor: 'transparent',
   },
-  stripFrameActive: {
-    borderColor: primerkaColors.accent,
-  },
-  stripFrameInLook: {
-    borderColor: primerkaColors.lookGreen,
-  },
+  stripFrameActive: {},
+  stripFrameInLook: {},
   stripImg: { width: '100%', height: '100%' },
   stripAdd: { fontSize: 32, color: '#52525b', fontWeight: '300', ...font },
   badge: {
@@ -1583,9 +1621,7 @@ const styles = StyleSheet.create({
     padding: 8,
     fontSize: 13,
     color: primerkaColors.warn,
-    backgroundColor: primerkaColors.warnBg,
-    borderWidth: 1,
-    borderColor: primerkaColors.warnBorder,
+    backgroundColor: 'transparent',
     borderRadius: 8,
     ...font,
   },
@@ -1594,15 +1630,13 @@ const styles = StyleSheet.create({
   detailTitle: { fontSize: 15, fontWeight: '600', marginBottom: 6, color: primerkaColors.text, ...font },
   meta: { fontSize: 13, color: primerkaColors.chipMeta, lineHeight: 18, ...font },
   input: {
-    borderWidth: 1,
-    borderColor: primerkaColors.border,
     borderRadius: primerkaLayout.fieldRadius,
     paddingVertical: 11,
     paddingHorizontal: 14,
     marginBottom: 8,
     fontSize: 15,
     fontWeight: '500',
-    backgroundColor: primerkaColors.surface,
+    backgroundColor: 'rgba(255,255,255,0.38)',
     color: primerkaColors.text,
     ...font,
   },
@@ -1625,7 +1659,7 @@ const styles = StyleSheet.create({
     height: 88,
     borderRadius: primerkaLayout.radius,
     alignSelf: 'flex-start',
-    backgroundColor: '#f4f4f5',
+    backgroundColor: 'transparent',
   },
   gallery: { marginVertical: 8, marginHorizontal: 8, overflow: 'hidden' },
   thumb: {
@@ -1633,22 +1667,18 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: 6,
     marginRight: 8,
-    borderWidth: 2,
-    borderColor: 'transparent',
-    backgroundColor: '#fafafa',
+    backgroundColor: 'transparent',
     overflow: 'hidden',
   },
   thumbImg: { width: '100%', height: '100%' },
-  thumbSelected: { borderColor: primerkaColors.accent },
-  thumbBest: { borderColor: primerkaColors.lookGreen },
+  thumbSelected: { opacity: 1 },
+  thumbBest: { opacity: 0.92 },
   tryonSection: {
     flex: 1,
     minHeight: 0,
     zIndex: 1,
-    backgroundColor: primerkaColors.surface,
+    backgroundColor: 'transparent',
     borderRadius: primerkaLayout.radius,
-    borderWidth: 1,
-    borderColor: primerkaColors.border,
     padding: 4,
     overflow: 'hidden',
     flexDirection: 'column',
@@ -1735,11 +1765,9 @@ const styles = StyleSheet.create({
     padding: 2,
     marginRight: 6,
     borderRadius: primerkaLayout.radiusChip,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: '#f4f4f5',
+    backgroundColor: 'transparent',
   },
-  cacheChipHit: { borderColor: primerkaColors.lookGreen, backgroundColor: '#ecfdf5' },
+  cacheChipHit: { opacity: 1 },
   chipImg: { width: 48, height: 48, borderRadius: 6 },
   btn: {
     backgroundColor: primerkaColors.primary,
@@ -1762,7 +1790,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   modalPanel: {
-    backgroundColor: '#fff',
+    backgroundColor: 'transparent',
     borderRadius: 12,
     padding: 16,
     maxHeight: '85%',
@@ -1772,12 +1800,10 @@ const styles = StyleSheet.create({
   personGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   personCell: { position: 'relative', width: 88 },
   personItem: {
-    borderWidth: 2,
-    borderColor: primerkaColors.border,
     borderRadius: 10,
     overflow: 'hidden',
   },
-  personCurrent: { borderColor: primerkaColors.accent },
+  personCurrent: { opacity: 1 },
   personThumb: { width: '100%', aspectRatio: 3 / 4 },
   personCap: {
     fontSize: 10,
@@ -1798,14 +1824,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   personDelText: { color: '#fff', fontSize: 16, lineHeight: 18 },
-  apiWarn: {
-    flexShrink: 0,
-    textAlign: 'center',
-    color: primerkaColors.danger,
-    fontSize: 12,
-    padding: 4,
-    ...font,
-  },
   fsRoot: { flex: 1, backgroundColor: '#000' },
   fsTrack: { flex: 1 },
   fsSlide: { position: 'absolute', top: 0 },
