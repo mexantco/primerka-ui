@@ -1,4 +1,5 @@
 import { extractApiMessage } from '@/lib/api-message';
+import { getAuthToken } from '@/lib/auth-token';
 import { getApiBase } from '@/lib/config';
 import { File } from 'expo-file-system';
 
@@ -8,6 +9,13 @@ import type { HealthResponse, LookCacheRow, SavedPerson, TryonItemPayload } from
 function apiUrl(path: string): string {
   const base = getApiBase();
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/** Заголовок входа: данные в API привязаны к пользователю из токена. */
+function authInit(init: RequestInit = {}): RequestInit {
+  const token = getAuthToken();
+  if (!token) return init;
+  return { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } };
 }
 
 async function parseJson<T>(r: Response): Promise<T> {
@@ -62,32 +70,67 @@ export function resolveMediaUrl(url: string | null | undefined): string | null {
   return apiUrl(path);
 }
 
+export type AuthChannel = 'telegram' | 'max';
+
+export type AuthStartResponse = {
+  request_id: string;
+  phone: string;
+  expires_in_sec?: number;
+  telegram_deep_link?: string | null;
+  max_deep_link?: string | null;
+  mock?: boolean;
+};
+
+export type AuthSession = {
+  token: string;
+  phone: string;
+  channel: AuthChannel;
+};
+
+export async function authStart(phone: string): Promise<AuthStartResponse> {
+  const r = await fetch(apiUrl('/api/auth/start'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone }),
+  });
+  return parseJson(r);
+}
+
+export async function authComplete(requestId: string, channel: AuthChannel): Promise<AuthSession> {
+  const r = await fetch(apiUrl('/api/auth/complete'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_id: requestId, channel }),
+  });
+  return parseJson(r);
+}
+
 export async function fetchHealth(): Promise<HealthResponse> {
   const r = await fetch(apiUrl('/api/health'));
   return parseJson(r);
 }
 
 export async function fetchPersons(): Promise<SavedPerson[]> {
-  const r = await fetch(apiUrl('/api/persons'));
+  const r = await fetch(apiUrl('/api/persons'), authInit());
   const data = await parseJson<{ persons: SavedPerson[] }>(r);
   return data.persons ?? [];
 }
 
 export async function fetchLookCache(phash: string): Promise<LookCacheRow[]> {
-  const r = await fetch(apiUrl(`/api/look-cache/${phash}`));
+  const r = await fetch(apiUrl(`/api/look-cache/${phash}`), authInit());
   const data = await parseJson<{ entries: LookCacheRow[] }>(r);
   return data.entries ?? [];
 }
 
 export async function deletePerson(phash: string): Promise<void> {
-  const r = await fetch(apiUrl(`/api/person/${encodeURIComponent(phash)}`), { method: 'DELETE' });
+  const r = await fetch(apiUrl(`/api/person/${encodeURIComponent(phash)}`), authInit({ method: 'DELETE' }));
   await parseJson(r);
 }
 
 export async function deleteLook(phash: string, comboKey: string): Promise<void> {
   const r = await fetch(
     apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}`),
-    { method: 'DELETE' },
+    authInit({ method: 'DELETE' }),
   );
   await parseJson(r);
 }
@@ -140,7 +183,7 @@ export async function uploadPerson(cropped: UploadPart, source?: UploadPart | nu
   if (source) await appendUpload(fd, 'source', source, 'source.jpg');
   let response: Response;
   try {
-    response = await fetch(apiUrl('/api/person'), { method: 'POST', body: fd });
+    response = await fetch(apiUrl('/api/person'), authInit({ method: 'POST', body: fd }));
   } catch (error) {
     console.warn('primerka: person upload network', error);
     throw error;
@@ -167,7 +210,7 @@ export async function runTryon(opts: TryonOptions) {
   if (opts.model) fd.append('model', opts.model);
   if (opts.bypassCache) fd.append('bypass_cache', '1');
   if (opts.promptExtra?.trim()) fd.append('prompt_extra', opts.promptExtra.trim());
-  const r = await fetch(apiUrl('/api/tryon'), { method: 'POST', body: fd, signal: opts.signal });
+  const r = await fetch(apiUrl('/api/tryon'), authInit({ method: 'POST', body: fd, signal: opts.signal }));
   return parseJson<{
     person_hash: string;
     combo_key: string;

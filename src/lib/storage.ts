@@ -5,6 +5,7 @@ export const LS_ORIGINAL_HASH = 'primerka_original_person_hash';
 export const LS_ORIGINAL_BY_PERSON = 'primerka_original_by_person_v1';
 export const LS_PRODUCTS = 'primerka_products_v2';
 export const LS_LOOKS = 'primerka_looks_v1';
+export const LS_SESSION = 'primerka_session_v1';
 
 /** Метаданные лука на устройстве: нужны, чтобы галерея открывалась без API. */
 export type PersistedLookRow = {
