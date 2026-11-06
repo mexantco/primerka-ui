@@ -52,11 +52,11 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
   useEffect(() => {
     if (visible) {
       setMounted(true);
-      progress.value = withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) });
+      progress.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.cubic) });
       return;
     }
     // Держим шит смонтированным, пока идёт анимация закрытия.
-    progress.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) }, (done) => {
+    progress.value = withTiming(0, { duration: 300, easing: Easing.in(Easing.cubic) }, (done) => {
       if (done) runOnJS(setMounted)(false);
     });
   }, [visible, progress]);
@@ -81,27 +81,36 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
   const glass = tier !== 'none';
 
   const body = (
-    <View style={[styles.grid, { paddingBottom: insets.bottom + 16 }]}>
-      {TILES.map((tile) => {
-        const danger = tile.key === 'signout';
-        return (
-          <Pressable
-            key={tile.key}
-            accessibilityRole="button"
-            accessibilityLabel={tile.label}
-            onPress={() => {
-              if (!danger) return;
-              onClose();
-              onSignOut();
-            }}
-            style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
-            <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />
-            <Text style={[styles.tileLabel, danger && styles.tileLabelDanger]}>{tile.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={styles.grid}>
+      {[TILES.slice(0, 2), TILES.slice(2)].map((row, rowIndex) => (
+        <View key={rowIndex} style={styles.row}>
+          {row.map((tile) => {
+            const danger = tile.key === 'signout';
+            return (
+              <Pressable
+                key={tile.key}
+                accessibilityRole="button"
+                accessibilityLabel={tile.label}
+                onPress={() => {
+                  if (!danger) return;
+                  onClose();
+                  onSignOut();
+                }}
+                style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
+                <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />
+                <Text style={[styles.tileLabel, danger && styles.tileLabelDanger]}>{tile.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
     </View>
   );
+
+  // Шит поднимаем над панелью навигации Android: её высота приходит в insets.bottom.
+  // Пол как в PrimerkaScreen: на Android inset иногда приходит нулевым.
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0);
+  const bottomGap = { marginBottom: bottomInset + 12 };
 
   return (
     <View style={styles.root}>
@@ -116,16 +125,28 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
       <Reanimated.View style={[styles.sheetWrap, sheetStyle]}>
         {glass ? (
           <LiquidGlassView
-            preset="compactControl"
+            // preset=''
             borderRadius={24}
-            blurRadius={16}
-            tintColor="rgba(255,255,255,0.35)"
+            variant='clear'
+            blurRadius={8}
+            edgeReflectionStrength={1}
+            // legibilityFloor={0.5}
+            interactive
+            tintColor="rgba(100,100,100,0.2)"
+            refraction
+            thickness={0.5}
+            // specularSharpness={1}
+            // saturation={1}
+            // brightness={0.7}
+            magnification={1.05}
+            ior={1.8}
+            // dim={0.1}
             rim={false}
-            style={styles.sheet}>
+            style={[styles.sheet, bottomGap]}>
             {body}
           </LiquidGlassView>
         ) : (
-          <View style={[styles.sheet, styles.sheetFallback]}>{body}</View>
+          <View style={[styles.sheet, styles.sheetFallback, bottomGap]}>{body}</View>
         )}
       </Reanimated.View>
     </View>
@@ -134,31 +155,31 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
 
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', zIndex: 40, elevation: 40 },
-  backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0)' },
   sheetWrap: { width: '100%' },
   sheet: {
     marginHorizontal: 0,
-    marginBottom: 12,
     borderRadius: 24,
     overflow: 'hidden',
     paddingTop: 16,
     paddingHorizontal: 16,
+    paddingBottom: 16,
   },
   sheetFallback: {
     backgroundColor: 'rgba(24,24,27,0.78)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.22)',
   },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  // Фиксированная высота: ряды делят её поровну, поэтому плитки ровные.
+  grid: { height: 200, gap: 10 },
+  row: { flex: 1, flexDirection: 'row', gap: 10 },
   tile: {
-    width: '48.5%',
-    marginBottom: 10,
-    height: 76,
+    flex: 1,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(100,100,100,0.4)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.22)',
   },
