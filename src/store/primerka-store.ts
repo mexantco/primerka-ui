@@ -470,7 +470,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     const cache: Record<string, LookCacheRow> = {};
     for (const e of entries) {
       if (!e.combo_key) continue;
-      const remote = lookCacheImageUrl(ph, e.combo_key);
+      // Адрес берём у сервера: в нём версия, иначе телефон перепроверяет картинку каждый раз.
+      const remote = resolveMediaUrl(e.image_url) ?? lookCacheImageUrl(ph, e.combo_key);
       const local = await getCachedLookUri(ph, e.combo_key);
       cache[e.combo_key] = {
         ...e,
@@ -907,7 +908,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       person_hash: string;
     }) => {
       const combo = data.combo_key || ck;
-      const remote = lookCacheImageUrl(data.person_hash, combo);
+      const remote = resolveMediaUrl(data.image_url) ?? lookCacheImageUrl(data.person_hash, combo);
       const row: LookCacheRow = {
         combo_key: combo,
         product_ids: data.product_ids,
