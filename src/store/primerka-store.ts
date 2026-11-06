@@ -223,6 +223,8 @@ type PrimerkaActions = {
   setExpandedCacheKey: (ck: string | null) => void;
   setStageFocus: (f: StageFocus) => void;
   slotWarning: () => string | null;
+  /** Выход: снимаем пользовательские данные из памяти, чтобы их не увидел следующий аккаунт. */
+  resetUserData: () => void;
 };
 
 export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, get) => ({
@@ -1007,4 +1009,25 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   },
 
   slotWarning: () => duplicateLookSlotsWarning(get().products, get().lookSelected),
+  resetUserData: () =>
+    set({
+      products: [],
+      lookSelected: [],
+      activeUid: null,
+      detailOpen: false,
+      addMode: false,
+      personHash: null,
+      originalHash: null,
+      personOnServer: false,
+      personPreviewUri: null,
+      lookCache: {},
+      stageFocus: '__original__',
+      pinPersonPreview: false,
+      holdOriginalActive: false,
+      expandedCacheKey: null,
+      tryonFailComboKey: null,
+      tryonFailKind: null,
+      tryonMsg: '',
+      tryonMsgKind: '',
+    }),
 }));

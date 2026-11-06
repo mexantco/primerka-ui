@@ -23,3 +23,8 @@ export async function saveSession(session: AuthSession): Promise<void> {
   setAuthToken(session.token);
   await AsyncStorage.setItem(LS_SESSION, JSON.stringify(session));
 }
+
+export async function clearSession(): Promise<void> {
+  setAuthToken(null);
+  await AsyncStorage.removeItem(LS_SESSION);
+}

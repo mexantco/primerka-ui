@@ -37,6 +37,7 @@ import {
 } from '@/components/primerka/look-strip-pager';
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
+import { ProfileSheet } from '@/components/primerka/profile-sheet';
 import { AppBackground, AppSheetBackground } from '@/components/primerka/app-background';
 import { fetchPersons, getApiBase, personImageUrl, resolveMediaUrl } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
@@ -47,7 +48,7 @@ import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
-export function PrimerkaScreen() {
+export function PrimerkaScreen({ onSignOut }: { onSignOut: () => void }) {
   useIncomingWbProduct();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -105,6 +106,7 @@ export function PrimerkaScreen() {
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
   const [addManualOpen, setAddManualOpen] = useState(false);
@@ -614,6 +616,7 @@ export function PrimerkaScreen() {
                 {stageFocus !== '__original__' && lookCache[stageFocus] ? (
                   <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
                 ) : null}
+                <GlassIconBtn label="Профиль" icon="person-outline" onPress={() => setProfileOpen(true)} />
               </View>
                 </>
               ) : null}
@@ -878,6 +881,12 @@ export function PrimerkaScreen() {
           </View>
         </View>
       </Modal>
+
+      <ProfileSheet
+        visible={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onSignOut={onSignOut}
+      />
 
       <CropModal
         visible={cropOpen}

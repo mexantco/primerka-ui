@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import type { AuthSession } from '@/lib/api';
-import { loadSession, saveSession } from '@/lib/session';
+import { clearSession, loadSession, saveSession } from '@/lib/session';
 import { AuthScreen } from '@/screens/auth-screen';
 import { PrimerkaScreen } from '@/screens/primerka-screen';
+import { usePrimerkaStore } from '@/store/primerka-store';
 
 export default function Home() {
   const [ready, setReady] = useState(false);
@@ -35,5 +36,13 @@ export default function Home() {
       />
     );
   }
-  return <PrimerkaScreen />;
+  return (
+    <PrimerkaScreen
+      onSignOut={() => {
+        setSession(null);
+        usePrimerkaStore.getState().resetUserData();
+        void clearSession();
+      }}
+    />
+  );
 }
