@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getGlassCapabilities, LiquidGlassView } from 'react-native-liquid-glassmorphism';
 import Reanimated, {
   Easing,
@@ -37,6 +37,11 @@ type Props = {
  * «Перегенерировать» (blurRadius 16, тинт 0.35, без кромки), поэтому шит
  * читается как часть того же слоя над кадром.
  *
+ * Живёт в разметке экрана, а не в Modal: библиотека захватывает подложку в
+ * пределах своего root, а модалка — отдельный root, где под стеклом нет
+ * ничего кроме затемнения. С модалкой стекло выходило мутным и не реагировало
+ * на blurRadius/thickness — размывать было нечего.
+ *
  * Работает только «Выход»: остальные плитки — заглушки до появления экранов.
  */
 export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
@@ -55,6 +60,15 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
       if (done) runOnJS(setMounted)(false);
     });
   }, [visible, progress]);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: (1 - progress.value) * 360 }],
@@ -90,42 +104,40 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
   );
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.root}>
-        <Reanimated.View style={[styles.backdropWrap, backdropStyle]}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Закрыть профиль"
-          />
-        </Reanimated.View>
-        <Reanimated.View style={[styles.sheetWrap, sheetStyle]}>
-          {glass ? (
-            <LiquidGlassView
-              preset="compactControl"
-              borderRadius={24}
-              blurRadius={16}
-              tintColor="rgba(255,255,255,0.35)"
-              rim={false}
-              style={styles.sheet}>
-              {body}
-            </LiquidGlassView>
-          ) : (
-            <View style={[styles.sheet, styles.sheetFallback]}>{body}</View>
-          )}
-        </Reanimated.View>
-      </View>
-    </Modal>
+    <View style={styles.root}>
+      <Reanimated.View style={[styles.backdropWrap, backdropStyle]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Закрыть профиль"
+        />
+      </Reanimated.View>
+      <Reanimated.View style={[styles.sheetWrap, sheetStyle]}>
+        {glass ? (
+          <LiquidGlassView
+            preset="compactControl"
+            borderRadius={24}
+            blurRadius={16}
+            tintColor="rgba(255,255,255,0.35)"
+            rim={false}
+            style={styles.sheet}>
+            {body}
+          </LiquidGlassView>
+        ) : (
+          <View style={[styles.sheet, styles.sheetFallback]}>{body}</View>
+        )}
+      </Reanimated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: 'flex-end' },
-  backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.5)' },
+  root: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', zIndex: 40, elevation: 40 },
+  backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
   sheetWrap: { width: '100%' },
   sheet: {
-    marginHorizontal: 12,
+    marginHorizontal: 0,
     marginBottom: 12,
     borderRadius: 24,
     overflow: 'hidden',

@@ -882,12 +882,6 @@ export function PrimerkaScreen({ onSignOut }: { onSignOut: () => void }) {
         </View>
       </Modal>
 
-      <ProfileSheet
-        visible={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        onSignOut={onSignOut}
-      />
-
       <CropModal
         visible={cropOpen}
         imageUrl={cropUrl}
@@ -911,6 +905,13 @@ export function PrimerkaScreen({ onSignOut }: { onSignOut: () => void }) {
         }}
       />
     </SafeAreaView>
+      {/* Шит профиля — сосед SafeAreaView: нужен полный экран, чтобы под стеклом
+          оказался кадр примерки, а затемнение закрыло и статус-бар. */}
+      <ProfileSheet
+        visible={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onSignOut={onSignOut}
+      />
     </View>
   );
 }
