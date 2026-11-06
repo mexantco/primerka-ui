@@ -150,7 +150,7 @@ export function LooksExpandBlock({
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .minDistance(8)
+        .minDistance(4)
         .onStart(() => {
           cancelAnimation(scrollX);
           cancelAnimation(scrollY);
@@ -160,15 +160,17 @@ export function LooksExpandBlock({
           mode.value = MODE_NONE;
         })
         .onUpdate((e) => {
+          const dx = e.translationX;
+          const dy = e.translationY;
           if (mode.value === MODE_NONE) {
-            const dx = e.translationX;
-            const dy = e.translationY;
             if (startP.value > 0.98) {
               mode.value = MODE_SCROLL_Y;
+              startY.value = scrollY.value + dy;
             } else if (startP.value > 0.02) {
               mode.value = MODE_PROGRESS;
             } else if (Math.abs(dx) > Math.abs(dy)) {
               mode.value = MODE_SCROLL_X;
+              startX.value = scrollX.value + dx;
             } else if (dy < -8 && keys.length > 0) {
               mode.value = MODE_PROGRESS;
               runOnJS(fireOpenChange)(true);
@@ -177,12 +179,12 @@ export function LooksExpandBlock({
             }
           }
           if (mode.value === MODE_PROGRESS) {
-            const t = startP.value + -e.translationY / travel.value;
+            const t = startP.value + -dy / travel.value;
             progress.value = Math.min(1, Math.max(0, t));
           } else if (mode.value === MODE_SCROLL_X) {
-            scrollX.value = Math.min(maxX.value, Math.max(0, startX.value - e.translationX));
+            scrollX.value = Math.min(maxX.value, Math.max(0, startX.value - dx));
           } else {
-            scrollY.value = Math.min(maxY.value, Math.max(0, startY.value - e.translationY));
+            scrollY.value = Math.min(maxY.value, Math.max(0, startY.value - dy));
           }
         })
         .onEnd((e) => {

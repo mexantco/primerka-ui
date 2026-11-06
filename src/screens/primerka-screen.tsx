@@ -2,7 +2,13 @@ import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
-import Reanimated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Reanimated, {
+  Easing as ReEasing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -122,8 +128,7 @@ export function PrimerkaScreen() {
   const showStageGlass = !productsGalleryVisual && !looksGalleryVisual;
   const [fsOrigin, setFsOrigin] = useState<StageRect | null>(null);
   const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
-  const sheetProgress = useRef(new Animated.Value(0)).current;
-  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const sheetP = useSharedValue(showProductSheet ? 1 : 0);
   const stageRef = useRef<View>(null);
 
   // Прокрутка галереи кадров: свой PanResponder + сдвиг ряда (ScrollView в этом
@@ -177,52 +182,31 @@ export function PrimerkaScreen() {
   const stageKeys = useMemo(() => sortedLookKeys(lookCache), [lookCache]);
   const stageW = stageBox.w;
 
+  // Фон фиксированного размера. На UI-потоке меняется только высота клипа.
+  const sheetBodyH = productSheetBodyH > 0 ? productSheetBodyH : productSheetMaxH;
+  const productChromeBgImageH = productCardH + sheetBodyH;
+  const cardHSV = useSharedValue(productCardH);
+  const bodyHSV = useSharedValue(sheetBodyH);
+  cardHSV.value = productCardH;
+  bodyHSV.value = sheetBodyH;
   useEffect(() => {
-    const open = showProductSheet;
-    Animated.parallel([
-      Animated.timing(sheetProgress, {
-        toValue: open ? 1 : 0,
-        duration: open ? 420 : 360,
-        easing: productSheetEase,
-        useNativeDriver: false,
-      }),
-      Animated.timing(backdropOpacity, {
-        toValue: open ? 1 : 0,
-        duration: open ? 320 : 280,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [backdropOpacity, sheetProgress, showProductSheet]);
-
-  const sheetMaxHeight = useMemo(
-    () =>
-      sheetProgress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, productSheetMaxH],
-      }),
-    [productSheetMaxH, sheetProgress],
-  );
-
-  // Картинка всегда одного размера (лента + максимум панели). Анимируется только клип.
-  const productChromeBgImageH = productCardH + productSheetMaxH;
-  const productChromeBgClipH = useMemo(
-    () =>
-      sheetProgress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, productCardH + Math.max(productSheetBodyH, 1)],
-      }),
-    [productCardH, productSheetBodyH, sheetProgress],
-  );
-
-  const sheetShadowOpacity = useMemo(
-    () =>
-      sheetProgress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, 0.16],
-      }),
-    [sheetProgress],
-  );
+    sheetP.value = withTiming(showProductSheet ? 1 : 0, {
+      duration: showProductSheet ? 280 : 220,
+      easing: ReEasing.out(ReEasing.cubic),
+    });
+  }, [sheetP, showProductSheet]);
+  // Картинка не масштабируется: растёт только клип, и это считает UI-поток.
+  const chromeClipStyle = useAnimatedStyle(() => ({
+    height: sheetP.value * (cardHSV.value + bodyHSV.value),
+  }));
+  const sheetClipStyle = useAnimatedStyle(() => {
+    const card = Math.max(cardHSV.value, 1);
+    const sheet = Math.max(bodyHSV.value, 1);
+    return { height: Math.max(0, sheetP.value * (card + sheet) - card) };
+  });
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: sheetP.value,
+  }));
 
   const commitLookKey = useCallback(
     (key: string) => {
@@ -269,21 +253,10 @@ export function PrimerkaScreen() {
     });
   }, [stageImageUri]);
 
-  const onStageDrag = useCallback(
-    (dx: number) => {
-      if (!stageSwipe) return;
-      stagePager.onPan(dx);
-    },
-    [stagePager, stageSwipe],
-  );
-
-  const onStageDragEnd = useCallback(
-    (dx: number, dy: number) => {
-      if (!stageSwipe) return;
-      stagePager.onPanEnd(dx, dy);
-    },
-    [stagePager, stageSwipe],
-  );
+  const stageSwipeSV = useSharedValue(stageSwipe ? 1 : 0);
+  stageSwipeSV.value = stageSwipe ? 1 : 0;
+  const stageOnPan = stagePager.onPan;
+  const stageOnPanEnd = stagePager.onPanEnd;
 
   useEffect(() => {
     galleryOffset.current = 0;
@@ -300,13 +273,15 @@ export function PrimerkaScreen() {
   const stageGesture = useMemo(() => {
     const pan = Gesture.Pan()
       .maxPointers(1)
-      .activeOffsetX([-16, 16])
-      .failOffsetY([-12, 12])
+      .activeOffsetX([-12, 12])
+      .failOffsetY([-14, 14])
       .onUpdate((e) => {
-        runOnJS(onStageDrag)(e.translationX);
+        if (stageSwipeSV.value === 0) return;
+        stageOnPan(e.translationX);
       })
       .onEnd((e) => {
-        runOnJS(onStageDragEnd)(e.translationX, e.translationY);
+        if (stageSwipeSV.value === 0) return;
+        stageOnPanEnd(e.translationX, e.translationY);
       });
     const tap = Gesture.Tap()
       .maxDistance(12)
@@ -314,7 +289,7 @@ export function PrimerkaScreen() {
         runOnJS(openFullscreen)();
       });
     return Gesture.Exclusive(pan, tap);
-  }, [onStageDrag, onStageDragEnd, openFullscreen]);
+  }, [openFullscreen, stageOnPan, stageOnPanEnd, stageSwipeSV]);
 
   useEffect(() => {
     bootstrap();
@@ -449,11 +424,11 @@ export function PrimerkaScreen() {
       <View style={[styles.page, { maxWidth: containerW, paddingBottom: bottomInset + 4 }]}>
         <View style={[styles.productsChrome, styles.productsChromeFullBleed]}>
           <View style={[styles.productUnified, showProductSheet && styles.productUnifiedOpen]}>
-            <Animated.View
+            <Reanimated.View
               pointerEvents="none"
-              style={[styles.productChromeBg, { height: productChromeBgClipH }]}>
+              style={[styles.productChromeBg, chromeClipStyle]}>
               <AppSheetBackground style={{ height: productChromeBgImageH }} />
-            </Animated.View>
+            </Reanimated.View>
             <View
               style={[styles.card, showProductSheet && styles.cardOpen]}
               onLayout={(e) => {
@@ -464,20 +439,13 @@ export function PrimerkaScreen() {
             <View style={{ height: PRODUCTS_STRIP_H }} />
             {slotWarn ? <Text style={styles.slotWarn}>{slotWarn}</Text> : null}
           </View>
-          <Animated.View
-            style={[
-              styles.productSheetWrap,
-              showProductSheet && styles.productSheetWrapOpen,
-              {
-                maxHeight: sheetMaxHeight,
-                shadowOpacity: sheetShadowOpacity,
-                elevation: showProductSheet ? 12 : 0,
-              },
-            ]}
+          <Reanimated.View
+            style={[styles.productSheetWrap, sheetClipStyle]}
             pointerEvents={showProductSheet ? 'auto' : 'none'}
             accessibilityElementsHidden={!showProductSheet}
             importantForAccessibility={showProductSheet ? 'auto' : 'no-hide-descendants'}>
             <View
+              style={styles.sheetBody}
               onLayout={(e) => {
                 const h = Math.ceil(e.nativeEvent.layout.height);
                 if (h > 0 && h !== productSheetBodyH) setProductSheetBodyH(h);
@@ -530,7 +498,7 @@ export function PrimerkaScreen() {
               onSelectImage={(url) => active && selectProductImage(active.uid, url)}
             />
             </View>
-          </Animated.View>
+          </Reanimated.View>
           </View>
         </View>
 
@@ -656,8 +624,8 @@ export function PrimerkaScreen() {
           {hasLooksBar ? <View style={{ height: LOOKS_STRIP_H }} /> : null}
         </View>
 
-        <Animated.View
-          style={[styles.sheetBackdrop, { opacity: backdropOpacity }]}
+        <Reanimated.View
+          style={[styles.sheetBackdrop, backdropStyle]}
           pointerEvents={showProductSheet ? 'auto' : 'none'}
           accessibilityElementsHidden={!showProductSheet}>
           <Pressable
@@ -666,7 +634,7 @@ export function PrimerkaScreen() {
             accessibilityRole="button"
             accessibilityLabel="Закрыть панель товара"
           />
-        </Animated.View>
+        </Reanimated.View>
 
       </View>
 
@@ -940,7 +908,6 @@ export function PrimerkaScreen() {
 
 type StageRect = { x: number; y: number; w: number; h: number };
 
-const productSheetEase = Easing.bezier(0.22, 0.9, 0.28, 1);
 const fsEase = Easing.bezier(0.2, 0.85, 0.22, 1);
 
 function lookUri(row?: LookCacheRow | null): string | null {
@@ -1086,19 +1053,8 @@ function StageFullscreen({
     ]).start(() => onClose());
   }, [height, onClose, origin, resetPinch, width, zoomTx, zoomTy, zoomX, zoomY]);
 
-  const onDrag = useCallback(
-    (dx: number) => {
-      strip.onPan(dx);
-    },
-    [strip],
-  );
-
-  const onDragEnd = useCallback(
-    (dx: number, dy: number) => {
-      strip.onPanEnd(dx, dy);
-    },
-    [strip],
-  );
+  const stripOnPan = strip.onPan;
+  const stripOnPanEnd = strip.onPanEnd;
 
   const pinchStyle = useAnimatedStyle(() => ({
     flex: 1,
@@ -1136,7 +1092,7 @@ function StageFullscreen({
           pinchY.value = pinchSavedY.value + e.translationY;
           return;
         }
-        runOnJS(onDrag)(e.translationX);
+        stripOnPan(e.translationX);
       })
       .onEnd((e) => {
         if (pinchScale.value > 1.05) {
@@ -1144,7 +1100,7 @@ function StageFullscreen({
           pinchSavedY.value = pinchY.value;
           return;
         }
-        runOnJS(onDragEnd)(e.translationX, e.translationY);
+        stripOnPanEnd(e.translationX, e.translationY);
       });
     const tap = Gesture.Tap()
       .maxDistance(14)
@@ -1163,8 +1119,8 @@ function StageFullscreen({
     return Gesture.Simultaneous(pinch, Gesture.Exclusive(pan, tap));
   }, [
     closeAnimated,
-    onDrag,
-    onDragEnd,
+    stripOnPan,
+    stripOnPanEnd,
     pinchSaved,
     pinchSavedX,
     pinchSavedY,
@@ -1541,6 +1497,12 @@ const styles = StyleSheet.create({
     zIndex: 0,
     overflow: 'hidden',
     borderRadius: 0,
+  },
+  sheetBody: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
   },
   productSheetWrap: {
     position: 'absolute',
