@@ -17,6 +17,7 @@ import {
   resolveMediaUrl,
   personImageUrl,
   pickBestPhoto,
+  isOutOfCredits,
   resolveProduct,
   resolveProductId,
   runTryon,
@@ -186,6 +187,10 @@ type PrimerkaState = {
   apiReachable: boolean;
   routeraiOk: boolean;
   tryonBusy: boolean;
+  /** Остаток кредитов на сервере; null — ещё не запрашивали. */
+  credits: number | null;
+  /** 402 от генерации: экран сам поднимет шит пополнения. */
+  needTopup: boolean;
 };
 
 type PrimerkaActions = {
@@ -283,6 +288,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   apiReachable: true,
   routeraiOk: true,
   tryonBusy: false,
+  credits: null,
+  needTopup: false,
 
   getProduct: (uid) => get().products.find((p) => p.uid === uid),
 
@@ -1062,11 +1069,13 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         signal: controller.signal,
       });
       if (!stillCurrent()) return;
+      if (typeof data.balance === 'number') set({ credits: data.balance });
       await applyLook(data);
     } catch (e) {
       if (!stillCurrent()) return;
       if (isTransientTryonError(e) && (await recoverFromCache())) return;
       if (!stillCurrent()) return;
+      if (isOutOfCredits(e)) set({ needTopup: true });
       showToast(e);
       set({ tryonFailComboKey: ck, tryonFailKind: 'unknown', tryonMsg: '', tryonMsgKind: '' });
     } finally {

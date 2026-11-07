@@ -34,6 +34,8 @@ type Props = {
   account?: string | null;
   /** Сброс локальных данных аккаунта: товары и фото на устройстве. */
   onResetData?: () => void;
+  /** Поднять шит баланса (живёт на экране из-за стекла-подложки). */
+  onShowBalance?: () => void;
 };
 
 /**
@@ -46,9 +48,17 @@ type Props = {
  * ничего кроме затемнения. С модалкой стекло выходило мутным и не реагировало
  * на blurRadius/thickness — размывать было нечего.
  *
- * Работает только «Выход»: остальные плитки — заглушки до появления экранов.
+ * «Выход» завершает сессию, «Баланс» открывает одноимённый шит, «Настройки»
+ * сбрасывает локальные данные — «О приложении» пока заглушка.
  */
-export function ProfileSheet({ visible, onClose, onSignOut, account, onResetData }: Props) {
+export function ProfileSheet({
+  visible,
+  onClose,
+  onSignOut,
+  account,
+  onResetData,
+  onShowBalance,
+}: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
@@ -102,6 +112,11 @@ export function ProfileSheet({ visible, onClose, onSignOut, account, onResetData
                   if (danger) {
                     onClose();
                     onSignOut();
+                    return;
+                  }
+                  if (tile.key === 'balance' && onShowBalance) {
+                    onClose();
+                    onShowBalance();
                     return;
                   }
                   if (tile.key === 'settings' && onResetData) {

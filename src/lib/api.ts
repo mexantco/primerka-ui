@@ -6,12 +6,30 @@ import { File } from 'expo-file-system';
 
 export { getApiBase } from '@/lib/config';
 import type {
+  Balance,
+  BalanceHistory,
   HealthResponse,
   LookCacheRow,
   Product,
   SavedPerson,
   TryonItemPayload,
 } from '@/lib/types';
+
+/** Ошибка API со статусом: 402 — «не хватает кредитов», по нему открываем пополнение. */
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+/** 402 — сервер сказал про пополнение: стор распознаёт код и открывает баланс. */
+export function isOutOfCredits(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 402;
+}
 
 function apiUrl(path: string): string {
   const base = getApiBase();
@@ -36,15 +54,26 @@ async function parseJson<T>(r: Response): Promise<T> {
       data = JSON.parse(text) as T & { detail?: unknown };
     } catch {
       const message = extractApiMessage(text);
-      if (!r.ok) throw new Error(message || r.statusText || 'ошибка сервера');
+      if (!r.ok) throw new ApiError(message || r.statusText || 'ошибка сервера', r.status);
       throw new Error(message || 'ответ не JSON');
     }
   }
   if (!r.ok) {
     const message = extractApiMessage(data) || extractApiMessage(text);
-    throw new Error(message || r.statusText || 'ошибка сервера');
+    throw new ApiError(message || r.statusText || 'ошибка сервера', r.status);
   }
   return data;
+}
+
+/** Остаток кредитов и условия пакетов; первый заход начисляет приветственный запас. */
+export async function getBalance(): Promise<Balance> {
+  const r = await fetch(apiUrl('/api/balance'), authInit());
+  return parseJson<Balance>(r);
+}
+
+export async function getBalanceHistory(limit = 50): Promise<BalanceHistory> {
+  const r = await fetch(apiUrl(`/api/balance/history?limit=${limit}`), authInit());
+  return parseJson<BalanceHistory>(r);
 }
 
 export function personImageUrl(phash: string): string {
@@ -271,5 +300,7 @@ export async function runTryon(opts: TryonOptions) {
     image_url?: string;
     image_base64?: string;
     cached?: boolean;
+    /** новый баланс после операции (подтверждение списания) */
+    balance?: number | null;
   }>(r);
 }

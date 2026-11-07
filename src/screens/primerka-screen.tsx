@@ -37,6 +37,7 @@ import {
 } from '@/components/primerka/look-strip-pager';
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
+import { BalanceSheet } from '@/components/primerka/balance-sheet';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
 import { showToast } from '@/components/primerka/toast';
 import { resetAccountLocalData } from '@/lib/storage';
@@ -115,6 +116,7 @@ export function PrimerkaScreen({
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [balanceOpen, setBalanceOpen] = useState(false);
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
   const [addManualOpen, setAddManualOpen] = useState(false);
@@ -140,6 +142,13 @@ export function PrimerkaScreen({
   const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
   const sheetP = useSharedValue(showProductSheet ? 1 : 0);
   const stageRef = useRef<View>(null);
+
+  // 402 от генерации — сервер сказал «пополните баланс», приподнимаем шит сами.
+  useEffect(() => {
+    if (!store.needTopup) return;
+    setBalanceOpen(true);
+    usePrimerkaStore.setState({ needTopup: false });
+  }, [store.needTopup]);
 
   // Прокрутка галереи кадров: свой PanResponder + сдвиг ряда (ScrollView в этом
   // контексте на Android прокрутку не включает — проверено двумя вариантами).
@@ -926,6 +935,7 @@ export function PrimerkaScreen({
         visible={profileOpen}
         onClose={() => setProfileOpen(false)}
         onSignOut={onSignOut}
+        onShowBalance={() => setBalanceOpen(true)}
         account={accountPhone}
         onResetData={() => {
           void (async () => {
@@ -936,6 +946,7 @@ export function PrimerkaScreen({
           })();
         }}
       />
+      <BalanceSheet visible={balanceOpen} onClose={() => setBalanceOpen(false)} />
     </View>
   );
 }

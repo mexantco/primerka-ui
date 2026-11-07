@@ -53,3 +53,32 @@ export type HealthResponse = {
   tryon_qwen_model?: string;
   tryon_seedream_model?: string;
 };
+
+export type BalancePackage = {
+  rub: number;
+  credits: number;
+  rate_rub: number;
+};
+
+export type Balance = {
+  credits: number;
+  welcome_credits?: number;
+  packages?: BalancePackage[];
+  /** цена каждого лука в кредитах: 1..N вещей */
+  price_sheet?: Record<string, number>;
+};
+
+export type BalanceOpKind = 'topup' | 'referral_bonus' | 'spend' | 'refund' | 'welcome' | 'manual';
+
+export type BalanceOp = {
+  kind: BalanceOpKind;
+  credits: number;
+  balance_after: number;
+  detail?: Record<string, unknown>;
+  created_at?: string | null;
+};
+
+export type BalanceHistory = {
+  credits: number;
+  items: BalanceOp[];
+};
