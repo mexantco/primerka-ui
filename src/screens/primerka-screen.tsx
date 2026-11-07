@@ -422,7 +422,14 @@ export function PrimerkaScreen({ onSignOut }: { onSignOut: () => void }) {
   return (
     <View style={styles.root}>
       <AppBackground />
-      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      {/* Пока открыт шит профиля, содержимое экрана выключаем из обработки касаний:
+          жесты ленты и кадра идут нативным путём через gesture-handler и иначе
+          иногда достаются блоку результата — тап открывал кадр в фулскрине
+          вместо закрытия меню. Шит живёт соседом SafeAreaView, поэтому работает. */}
+      <SafeAreaView
+        style={styles.safe}
+        edges={['top', 'left', 'right']}
+        pointerEvents={profileOpen ? 'none' : 'auto'}>
       <View style={[styles.page, { maxWidth: containerW, paddingBottom: bottomInset + 4 }]}>
         <View style={[styles.productsChrome, styles.productsChromeFullBleed]}>
           <View style={[styles.productUnified, showProductSheet && styles.productUnifiedOpen]}>

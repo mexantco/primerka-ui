@@ -52,7 +52,7 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
   useEffect(() => {
     if (visible) {
       setMounted(true);
-      progress.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.cubic) });
+      progress.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.exp) });
       return;
     }
     // Держим шит смонтированным, пока идёт анимация закрытия.
@@ -136,7 +136,7 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
             refraction
             thickness={0.5}
             // specularSharpness={1}
-            // saturation={1}
+            saturation={1.1}
             // brightness={0.7}
             magnification={1.05}
             ior={1.8}
@@ -155,7 +155,7 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
 
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', zIndex: 40, elevation: 40 },
-  backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0)' },
+  backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheetWrap: { width: '100%' },
   sheet: {
     marginHorizontal: 0,
@@ -179,9 +179,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: 'rgba(100,100,100,0.4)',
+    backgroundColor: 'rgba(100,100,100,0)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0)',
   },
   tilePressed: { opacity: 0.75 },
   tileLabel: {
