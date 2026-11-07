@@ -32,7 +32,10 @@ export async function readUserValue(legacyKey: string): Promise<string | null> {
   if (own !== null) return own;
   const legacy = await AsyncStorage.getItem(legacyKey);
   if (legacy === null) return null;
+  // Перенос одноразовый: забрали значение — общий ключ убираем. Иначе его же
+  // унаследует каждый следующий аккаунт на этом устройстве.
   await AsyncStorage.setItem(scoped(legacyKey), legacy);
+  await AsyncStorage.removeItem(legacyKey);
   return legacy;
 }
 
@@ -67,7 +70,10 @@ export async function loadPersistedLooks(
     if (!raw) {
       // Кэш, сохранённый до привязки к аккаунту: переносим на текущего пользователя.
       raw = await AsyncStorage.getItem(`${LS_LOOKS}:${phash}`);
-      if (raw) await AsyncStorage.setItem(looksKey(phash), raw);
+      if (raw) {
+        await AsyncStorage.setItem(looksKey(phash), raw);
+        await AsyncStorage.removeItem(`${LS_LOOKS}:${phash}`);
+      }
     }
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, PersistedLookRow>;
