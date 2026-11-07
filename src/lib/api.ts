@@ -95,6 +95,8 @@ export type AuthSession = {
   token: string;
   phone: string;
   channel: AuthChannel;
+  /** Неизменяемый id: к нему привязаны локальные данные на устройстве. */
+  user_id: string;
 };
 
 export async function authStart(phone: string): Promise<AuthStartResponse> {

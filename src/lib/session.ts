@@ -9,7 +9,12 @@ export async function loadSession(): Promise<AuthSession | null> {
     const raw = await AsyncStorage.getItem(LS_SESSION);
     if (!raw) return null;
     const data = JSON.parse(raw) as AuthSession;
-    if (!data?.token || !data.phone || (data.channel !== 'telegram' && data.channel !== 'max')) {
+    if (
+      !data?.token ||
+      !data.phone ||
+      !data.user_id ||
+      (data.channel !== 'telegram' && data.channel !== 'max')
+    ) {
       return null;
     }
     setAuthToken(data.token);

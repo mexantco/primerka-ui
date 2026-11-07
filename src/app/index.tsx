@@ -19,7 +19,7 @@ export default function Home() {
       .then((saved) => {
         // Скоуп до первого чтения хранилища: иначе стор возьмёт чужие данные.
         dbg('session:loaded', { phone: saved?.phone ?? null });
-        setStorageScope(saved?.phone ?? null);
+        setStorageScope(saved?.user_id ?? null);
         if (!cancelled) setSession(saved);
       })
       .finally(() => {
@@ -36,7 +36,7 @@ export default function Home() {
       <AuthScreen
         onSignedIn={(next) => {
           dbg('session:signin', { phone: next.phone });
-          setStorageScope(next.phone);
+          setStorageScope(next.user_id);
           setSession(next);
           void saveSession(next);
         }}
