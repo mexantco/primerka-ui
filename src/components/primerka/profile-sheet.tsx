@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getGlassCapabilities, LiquidGlassView } from 'react-native-liquid-glassmorphism';
 import Reanimated, {
   Easing,
@@ -32,6 +32,8 @@ type Props = {
   onClose: () => void;
   onSignOut: () => void;
   account?: string | null;
+  /** Сброс локальных данных аккаунта: товары и фото на устройстве. */
+  onResetData?: () => void;
 };
 
 /**
@@ -46,7 +48,7 @@ type Props = {
  *
  * Работает только «Выход»: остальные плитки — заглушки до появления экранов.
  */
-export function ProfileSheet({ visible, onClose, onSignOut, account }: Props) {
+export function ProfileSheet({ visible, onClose, onSignOut, account, onResetData }: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
@@ -97,9 +99,28 @@ export function ProfileSheet({ visible, onClose, onSignOut, account }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel={tile.label}
                 onPress={() => {
-                  if (!danger) return;
-                  onClose();
-                  onSignOut();
+                  if (danger) {
+                    onClose();
+                    onSignOut();
+                    return;
+                  }
+                  if (tile.key === 'settings' && onResetData) {
+                    Alert.alert(
+                      'Сбросить данные на устройстве?',
+                      'Удалятся товары и фото этого аккаунта на телефоне. Луки останутся на сервере.',
+                      [
+                        { text: 'Отмена', style: 'cancel' },
+                        {
+                          text: 'Сбросить',
+                          style: 'destructive',
+                          onPress: () => {
+                            onClose();
+                            onResetData();
+                          },
+                        },
+                      ],
+                    );
+                  }
                 }}
                 style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
                 <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />

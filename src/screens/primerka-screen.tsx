@@ -38,6 +38,8 @@ import {
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
+import { showToast } from '@/components/primerka/toast';
+import { resetAccountLocalData } from '@/lib/storage';
 import { AppBackground, AppSheetBackground } from '@/components/primerka/app-background';
 import { fetchPersons, getApiBase, personImageUrl, resolveMediaUrl } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
@@ -925,6 +927,14 @@ export function PrimerkaScreen({
         onClose={() => setProfileOpen(false)}
         onSignOut={onSignOut}
         account={accountPhone}
+        onResetData={() => {
+          void (async () => {
+            const { removed } = await resetAccountLocalData();
+            usePrimerkaStore.getState().resetUserData();
+            await usePrimerkaStore.getState().bootstrap();
+            showToast(`Локальные данные очищены (ключей: ${removed.length})`);
+          })();
+        }}
       />
     </View>
   );

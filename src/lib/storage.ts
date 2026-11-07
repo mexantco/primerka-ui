@@ -34,15 +34,7 @@ export async function readUserValue(legacyKey: string): Promise<string | null> {
   const ownKey = scoped(legacyKey);
   const own = await AsyncStorage.getItem(ownKey);
   dbg('read', { key: ownKey, found: own !== null, len: own?.length ?? 0, scope });
-  if (own !== null) return own;
-  const legacy = await AsyncStorage.getItem(legacyKey);
-  if (legacy === null) return null;
-  dbg('read:legacy-adopt', { from: legacyKey, to: ownKey, len: legacy.length });
-  // Перенос одноразовый: забрали значение — общий ключ убираем. Иначе его же
-  // унаследует каждый следующий аккаунт на этом устройстве.
-  await AsyncStorage.setItem(scoped(legacyKey), legacy);
-  await AsyncStorage.removeItem(legacyKey);
-  return legacy;
+  return own;
 }
 
 export async function writeUserValue(legacyKey: string, value: string): Promise<void> {
@@ -79,15 +71,7 @@ export async function loadPersistedLooks(
   phash: string,
 ): Promise<Record<string, PersistedLookRow>> {
   try {
-    let raw = await AsyncStorage.getItem(looksKey(phash));
-    if (!raw) {
-      // Кэш, сохранённый до привязки к аккаунту: переносим на текущего пользователя.
-      raw = await AsyncStorage.getItem(`${LS_LOOKS}:${phash}`);
-      if (raw) {
-        await AsyncStorage.setItem(looksKey(phash), raw);
-        await AsyncStorage.removeItem(`${LS_LOOKS}:${phash}`);
-      }
-    }
+    const raw = await AsyncStorage.getItem(looksKey(phash));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, PersistedLookRow>;
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -148,4 +132,31 @@ export function readLegacyBrowserSession(): {
     personHash: ls.getItem(LS_PERSON_HASH),
     originalHash: ls.getItem(LS_ORIGINAL_HASH),
   };
+}
+
+const LEGACY_KEYS = new Set<string>([
+  LS_PRODUCTS,
+  LS_PERSON_HASH,
+  LS_ORIGINAL_HASH,
+  LS_ORIGINAL_BY_PERSON,
+]);
+
+/** Ключ лука без привязки к аккаунту: primerka_looks_v1:<hash32>. */
+const LEGACY_LOOK = /^primerka_looks_v1:[0-9a-f]{6,40}$/i;
+
+/**
+ * Удаляет локальные данные текущего аккаунта и остатки общих ключей.
+ * Серверные данные (луки) не затрагиваются — они придут с API.
+ */
+export async function resetAccountLocalData(): Promise<{ removed: string[] }> {
+  const all = await AsyncStorage.getAllKeys();
+  const suffix = scope ? `:${scope}` : null;
+  const doomed = all.filter((k) => {
+    if (!k.startsWith('primerka') || k === LS_SESSION) return false;
+    if (suffix && k.endsWith(suffix)) return true;
+    return LEGACY_KEYS.has(k) || LEGACY_LOOK.test(k);
+  });
+  if (doomed.length) await AsyncStorage.multiRemove(doomed);
+  dbg('storage:reset-account', { removed: doomed, scope });
+  return { removed: doomed };
 }
