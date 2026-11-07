@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import type { AuthSession } from '@/lib/api';
 import { clearSession, loadSession, saveSession } from '@/lib/session';
+import { setStorageScope } from '@/lib/storage';
 import { AuthScreen } from '@/screens/auth-screen';
 import { PrimerkaScreen } from '@/screens/primerka-screen';
 import { usePrimerkaStore } from '@/store/primerka-store';
@@ -15,6 +16,8 @@ export default function Home() {
     let cancelled = false;
     loadSession()
       .then((saved) => {
+        // Скоуп до первого чтения хранилища: иначе стор возьмёт чужие данные.
+        setStorageScope(saved?.phone ?? null);
         if (!cancelled) setSession(saved);
       })
       .finally(() => {
@@ -30,6 +33,7 @@ export default function Home() {
     return (
       <AuthScreen
         onSignedIn={(next) => {
+          setStorageScope(next.phone);
           setSession(next);
           void saveSession(next);
         }}
@@ -39,6 +43,7 @@ export default function Home() {
   return (
     <PrimerkaScreen
       onSignOut={() => {
+        setStorageScope(null);
         setSession(null);
         usePrimerkaStore.getState().resetUserData();
         void clearSession();

@@ -27,6 +27,9 @@ import {
   LS_ORIGINAL_HASH,
   LS_PERSON_HASH,
   LS_PRODUCTS,
+  readUserValue,
+  removeUserValue,
+  writeUserValue,
   clearPersistedLooks,
   loadOriginalMap,
   loadPersistedLooks,
@@ -267,7 +270,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   persistProducts: async () => {
     const { products, lookSelected, activeUid, detailOpen } = get();
     try {
-      await AsyncStorage.setItem(
+      await writeUserValue(
         LS_PRODUCTS,
         JSON.stringify({ products, lookSelected, activeUid, detailOpen }),
       );
@@ -298,12 +301,12 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       showToast('Нет связи с сервером');
     }
     try {
-      let raw = await AsyncStorage.getItem(LS_PRODUCTS);
+      let raw = await readUserValue(LS_PRODUCTS);
       if (!raw && Platform.OS === 'web') {
         const legacy = readLegacyBrowserSession();
         if (legacy?.productsRaw) {
           raw = legacy.productsRaw;
-          await AsyncStorage.setItem(LS_PRODUCTS, raw);
+          await writeUserValue(LS_PRODUCTS, raw);
         }
       }
       if (raw) {
@@ -332,14 +335,14 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       /* ignore */
     }
     try {
-      let saved = await AsyncStorage.getItem(LS_PERSON_HASH);
+      let saved = await readUserValue(LS_PERSON_HASH);
       if (!saved && Platform.OS === 'web') {
         const legacy = readLegacyBrowserSession();
         if (legacy?.personHash) {
           saved = legacy.personHash;
-          await AsyncStorage.setItem(LS_PERSON_HASH, saved);
+          await writeUserValue(LS_PERSON_HASH, saved);
           if (legacy.originalHash) {
-            await AsyncStorage.setItem(LS_ORIGINAL_HASH, legacy.originalHash);
+            await writeUserValue(LS_ORIGINAL_HASH, legacy.originalHash);
           }
         }
       }
@@ -350,7 +353,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
             .slice()
             .sort((a, b) => (b.cached_combos || 0) - (a.cached_combos || 0))[0];
           saved = best.person_hash;
-          await AsyncStorage.setItem(LS_PERSON_HASH, saved);
+          await writeUserValue(LS_PERSON_HASH, saved);
         }
       }
       if (saved) {
@@ -361,7 +364,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
           originalHash: original,
           personOnServer: true,
         });
-        await AsyncStorage.setItem(LS_ORIGINAL_HASH, original);
+        await writeUserValue(LS_ORIGINAL_HASH, original);
         try {
           await get().loadCacheForPerson();
         } catch {
@@ -647,7 +650,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       expandedCacheKey: null,
       holdOriginalActive: false,
     });
-    await AsyncStorage.setItem(LS_PERSON_HASH, phash);
+    await writeUserValue(LS_PERSON_HASH, phash);
     await get().loadCacheForPerson();
     get().syncStageFromSelection();
   },
@@ -666,14 +669,14 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     if (staleOriginal) {
       const nextOriginal = current && current !== phash ? map[current] || current : null;
       set({ originalHash: nextOriginal });
-      if (nextOriginal) await AsyncStorage.setItem(LS_ORIGINAL_HASH, nextOriginal);
-      else await AsyncStorage.removeItem(LS_ORIGINAL_HASH);
+      if (nextOriginal) await writeUserValue(LS_ORIGINAL_HASH, nextOriginal);
+      else await removeUserValue(LS_ORIGINAL_HASH);
     }
-    const ls = await AsyncStorage.getItem(LS_ORIGINAL_HASH);
+    const ls = await readUserValue(LS_ORIGINAL_HASH);
     if (ls === phash || (mappedSource && ls === mappedSource)) {
       const keep = get().originalHash;
-      if (keep) await AsyncStorage.setItem(LS_ORIGINAL_HASH, keep);
-      else await AsyncStorage.removeItem(LS_ORIGINAL_HASH);
+      if (keep) await writeUserValue(LS_ORIGINAL_HASH, keep);
+      else await removeUserValue(LS_ORIGINAL_HASH);
     }
   },
 
@@ -683,7 +686,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     await clearPersistedLooks(phash);
     await get().removePersonFromMaps(phash);
     if (get().personHash === phash) {
-      await AsyncStorage.removeItem(LS_PERSON_HASH);
+      await removeUserValue(LS_PERSON_HASH);
       set({
         personHash: null,
         personOnServer: false,
@@ -729,8 +732,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       const map = await loadOriginalMap();
       map[phash] = sourceHash;
       await saveOriginalMap(map);
-      await AsyncStorage.setItem(LS_ORIGINAL_HASH, sourceHash);
-      await AsyncStorage.setItem(LS_PERSON_HASH, phash);
+      await writeUserValue(LS_ORIGINAL_HASH, sourceHash);
+      await writeUserValue(LS_PERSON_HASH, phash);
     } catch (error) {
       console.warn('primerka: save person hash', describeError(error), error);
     }
@@ -922,7 +925,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         lookCache: { ...get().lookCache, [row.combo_key]: row },
         personHash: data.person_hash,
       });
-      await AsyncStorage.setItem(LS_PERSON_HASH, data.person_hash);
+      await writeUserValue(LS_PERSON_HASH, data.person_hash);
       // Свежий лук сразу кладём на устройство: серверный кэш может стать недоступен.
       void (async () => {
         const local = await cacheLookImage(data.person_hash, combo, remote);

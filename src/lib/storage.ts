@@ -7,6 +7,43 @@ export const LS_PRODUCTS = 'primerka_products_v2';
 export const LS_LOOKS = 'primerka_looks_v1';
 export const LS_SESSION = 'primerka_session_v1';
 
+/**
+ * Привязка локальных данных к аккаунту: телефон используется как часть ключа.
+ * Без неё товары, фото и кэш луков одного пользователя видны другому на том же
+ * устройстве. Ставится при загрузке сессии и при входе, снимается при выходе.
+ */
+let scope: string | null = null;
+
+export function setStorageScope(phone: string | null): void {
+  scope = phone;
+}
+
+function scoped(base: string): string {
+  return scope ? `${base}:${scope}` : base;
+}
+
+/**
+ * Читает значение пользователя. Если своего ключа ещё нет, забирает значение
+ * из прежнего общего ключа — иначе после обновления потерялись бы товары и фото,
+ * сохранённые до привязки к аккаунту.
+ */
+export async function readUserValue(legacyKey: string): Promise<string | null> {
+  const own = await AsyncStorage.getItem(scoped(legacyKey));
+  if (own !== null) return own;
+  const legacy = await AsyncStorage.getItem(legacyKey);
+  if (legacy === null) return null;
+  await AsyncStorage.setItem(scoped(legacyKey), legacy);
+  return legacy;
+}
+
+export async function writeUserValue(legacyKey: string, value: string): Promise<void> {
+  await AsyncStorage.setItem(scoped(legacyKey), value);
+}
+
+export async function removeUserValue(legacyKey: string): Promise<void> {
+  await AsyncStorage.removeItem(scoped(legacyKey));
+}
+
 /** Метаданные лука на устройстве: нужны, чтобы галерея открывалась без API. */
 export type PersistedLookRow = {
   combo_key: string;
@@ -19,14 +56,19 @@ export type PersistedLookRow = {
 };
 
 function looksKey(phash: string): string {
-  return `${LS_LOOKS}:${phash}`;
+  return scoped(`${LS_LOOKS}:${phash}`);
 }
 
 export async function loadPersistedLooks(
   phash: string,
 ): Promise<Record<string, PersistedLookRow>> {
   try {
-    const raw = await AsyncStorage.getItem(looksKey(phash));
+    let raw = await AsyncStorage.getItem(looksKey(phash));
+    if (!raw) {
+      // Кэш, сохранённый до привязки к аккаунту: переносим на текущего пользователя.
+      raw = await AsyncStorage.getItem(`${LS_LOOKS}:${phash}`);
+      if (raw) await AsyncStorage.setItem(looksKey(phash), raw);
+    }
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, PersistedLookRow>;
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -63,7 +105,7 @@ export type PersistedProducts = {
 
 export async function loadOriginalMap(): Promise<Record<string, string>> {
   try {
-    const raw = await AsyncStorage.getItem(LS_ORIGINAL_BY_PERSON);
+    const raw = await AsyncStorage.getItem(scoped(LS_ORIGINAL_BY_PERSON));
     return raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
     return {};
@@ -71,7 +113,7 @@ export async function loadOriginalMap(): Promise<Record<string, string>> {
 }
 
 export async function saveOriginalMap(map: Record<string, string>): Promise<void> {
-  await AsyncStorage.setItem(LS_ORIGINAL_BY_PERSON, JSON.stringify(map));
+  await AsyncStorage.setItem(scoped(LS_ORIGINAL_BY_PERSON), JSON.stringify(map));
 }
 
 /** Статика на :8765 пишет в localStorage; Expo web — в AsyncStorage. Подтягиваем при пустом хранилище. */
