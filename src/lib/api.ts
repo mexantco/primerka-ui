@@ -5,7 +5,13 @@ import { getApiBase } from '@/lib/config';
 import { File } from 'expo-file-system';
 
 export { getApiBase } from '@/lib/config';
-import type { HealthResponse, LookCacheRow, SavedPerson, TryonItemPayload } from '@/lib/types';
+import type {
+  HealthResponse,
+  LookCacheRow,
+  Product,
+  SavedPerson,
+  TryonItemPayload,
+} from '@/lib/types';
 
 function apiUrl(path: string): string {
   const base = getApiBase();
@@ -106,6 +112,47 @@ export async function authComplete(requestId: string, channel: AuthChannel): Pro
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ request_id: requestId, channel }),
   });
+  return parseJson(r);
+}
+
+/** Товары профиля: сервер — источник истины, телефон держит кэш для офлайна. */
+export async function fetchProducts(): Promise<Product[]> {
+  const r = await fetch(apiUrl('/api/products'), authInit());
+  const data = await parseJson<{ items: Product[] }>(r);
+  return data.items ?? [];
+}
+
+async function postJson(path: string, body: unknown): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getAuthToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(apiUrl(path), { method: 'POST', headers, body: JSON.stringify(body) });
+  await parseJson(r);
+}
+
+export async function pushProducts(items: Product[]): Promise<void> {
+  if (!items.length) return;
+  await postJson('/api/products', {
+    items: items.map((p) => ({
+      uid: p.uid,
+      product_id: String(p.card?.id ?? ''),
+      data: p,
+    })),
+  });
+}
+
+export async function deleteProductOnServer(uid: string): Promise<void> {
+  const r = await fetch(apiUrl(`/api/products/${encodeURIComponent(uid)}`), authInit({ method: 'DELETE' }));
+  await parseJson(r);
+}
+
+/** Какое фото профиля активно — тоже часть профиля на сервере. */
+export async function setActivePersonOnServer(personHash: string): Promise<void> {
+  await postJson('/api/profile/active-person', { person_hash: personHash });
+}
+
+export async function fetchMe(): Promise<{ active_person_hash?: string | null }> {
+  const r = await fetch(apiUrl('/api/auth/me'), authInit());
   return parseJson(r);
 }
 

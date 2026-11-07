@@ -7,7 +7,12 @@ import {
   deletePerson,
   fetchHealth,
   fetchLookCache,
+  fetchMe,
   fetchPersons,
+  fetchProducts,
+  pushProducts,
+  deleteProductOnServer,
+  setActivePersonOnServer,
   lookCacheImageUrl,
   resolveMediaUrl,
   personImageUrl,
@@ -232,6 +237,25 @@ type PrimerkaActions = {
   resetUserData: () => void;
 };
 
+/** Товар уходит на сервер сразу после изменения; офлайн — молча остаётся локально. */
+async function syncProductToServer(product: Product): Promise<void> {
+  try {
+    await pushProducts([product]);
+    dbg('product:synced', { uid: product.uid });
+  } catch (e) {
+    dbg('product:sync-failed', { uid: product.uid, error: String(e) });
+  }
+}
+
+async function removeProductOnServer(uid: string): Promise<void> {
+  try {
+    await deleteProductOnServer(uid);
+    dbg('product:deleted-on-server', { uid });
+  } catch (e) {
+    dbg('product:delete-failed', { uid, error: String(e) });
+  }
+}
+
 export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, get) => ({
   hydrated: false,
   products: [],
@@ -352,6 +376,30 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     } catch {
       /* ignore */
     }
+    // Товары: сервер — источник истины. Если на сервере пусто, а локально есть
+    // (первый запуск после переноса на сервер) — заливаем локальный список.
+    try {
+      const remote = await fetchProducts();
+      const local = get().products;
+      dbg('products:from-server', { count: remote.length, local: local.length });
+      const remoteUids = new Set(remote.map((p) => p.uid));
+      // Локальные товары, которых нет на сервере: добавлены офлайн или до переноса.
+      const localOnly = local.filter((p) => !remoteUids.has(p.uid));
+      if (remote.length) {
+        set({ products: normalizeProducts([...remote, ...localOnly]) });
+        void get().persistProducts();
+        get().syncStageFromSelection();
+        if (localOnly.length) {
+          await pushProducts(localOnly);
+          dbg('products:pushed-local-only', { count: localOnly.length });
+        }
+      } else if (local.length) {
+        await pushProducts(local);
+        dbg('products:pushed-local', { count: local.length });
+      }
+    } catch (e) {
+      dbg('products:sync-failed', { error: String(e) });
+    }
     try {
       let saved = await readUserValue(LS_PERSON_HASH);
       if (!saved && Platform.OS === 'web') {
@@ -362,6 +410,18 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
           if (legacy.originalHash) {
             await writeUserValue(LS_ORIGINAL_HASH, legacy.originalHash);
           }
+        }
+      }
+      if (!saved) {
+        try {
+          const me = await fetchMe();
+          if (me.active_person_hash) {
+            saved = me.active_person_hash;
+            await writeUserValue(LS_PERSON_HASH, saved);
+            dbg('person:active-from-server', { saved });
+          }
+        } catch {
+          /* профиль могли ещё не синхронизировать */
         }
       }
       if (!saved) {
@@ -457,6 +517,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     }
     set({ products: normalizeProducts([...get().products, ...added]) });
     await get().persistProducts();
+    void pushProducts(added).catch(() => {
+      dbg('products:sync-failed', { count: added.length });
+    });
     const focus = get().stageFocus;
     if (focus && focus !== '__original__') get().selectProductsForLook(focus);
     else get().syncStageFromSelection();
@@ -661,6 +724,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   },
 
   activatePerson: async (phash) => {
+    void setActivePersonOnServer(phash).catch(() => {
+      dbg('person:active-sync-failed', { phash });
+    });
     const map = await loadOriginalMap();
     set({
       personHash: phash,
@@ -801,6 +867,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       detailOpen: true,
     });
     await get().persistProducts();
+    void syncProductToServer(product);
     if (images.length > 1) await get().pickForProduct(uid);
     get().syncStageFromSelection();
   },
@@ -848,6 +915,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       tryonMsgKind: '',
     });
     await get().persistProducts();
+    void syncProductToServer(product);
     get().syncStageFromSelection();
   },
 
@@ -861,6 +929,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     p.pickInfo = pick.reason || '';
     set({ products: normalizeProducts(get().products.map((x) => (x.uid === uid ? { ...p } : x))) });
     await get().persistProducts();
+    void syncProductToServer(p);
   },
 
   selectProductImage: (uid, url) => {
@@ -872,6 +941,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       ),
     });
     get().persistProducts();
+    const changed = get().products.find((p) => p.uid === uid);
+    if (changed) void syncProductToServer(changed);
     get().syncStageFromSelection();
   },
 
@@ -883,6 +954,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       activeUid: get().activeUid === uid ? nextProducts[0]?.uid || null : get().activeUid,
     });
     get().persistProducts();
+    void removeProductOnServer(uid);
     get().syncStageFromSelection();
   },
 
