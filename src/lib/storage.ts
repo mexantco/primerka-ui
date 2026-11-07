@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { dbg } from '@/lib/debug-log';
+
 export const LS_PERSON_HASH = 'primerka_person_hash';
 export const LS_ORIGINAL_HASH = 'primerka_original_person_hash';
 export const LS_ORIGINAL_BY_PERSON = 'primerka_original_by_person_v1';
@@ -16,6 +18,7 @@ let scope: string | null = null;
 
 export function setStorageScope(phone: string | null): void {
   scope = phone;
+  dbg('scope:set', { scope: phone });
 }
 
 function scoped(base: string): string {
@@ -28,10 +31,13 @@ function scoped(base: string): string {
  * сохранённые до привязки к аккаунту.
  */
 export async function readUserValue(legacyKey: string): Promise<string | null> {
-  const own = await AsyncStorage.getItem(scoped(legacyKey));
+  const ownKey = scoped(legacyKey);
+  const own = await AsyncStorage.getItem(ownKey);
+  dbg('read', { key: ownKey, found: own !== null, len: own?.length ?? 0, scope });
   if (own !== null) return own;
   const legacy = await AsyncStorage.getItem(legacyKey);
   if (legacy === null) return null;
+  dbg('read:legacy-adopt', { from: legacyKey, to: ownKey, len: legacy.length });
   // Перенос одноразовый: забрали значение — общий ключ убираем. Иначе его же
   // унаследует каждый следующий аккаунт на этом устройстве.
   await AsyncStorage.setItem(scoped(legacyKey), legacy);
@@ -42,7 +48,11 @@ export async function readUserValue(legacyKey: string): Promise<string | null> {
 export async function writeUserValue(legacyKey: string, value: string): Promise<void> {
   // Без активного аккаунта не пишем: иначе отложенная запись после выхода
   // ляжет в общий ключ, и его унаследует следующий пользователь.
-  if (!scope) return;
+  if (!scope) {
+    dbg('write:skipped-no-scope', { key: legacyKey, len: value.length });
+    return;
+  }
+  dbg('write', { key: scoped(legacyKey), len: value.length });
   await AsyncStorage.setItem(scoped(legacyKey), value);
 }
 

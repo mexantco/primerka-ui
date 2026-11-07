@@ -1,4 +1,5 @@
 import { extractApiMessage } from '@/lib/api-message';
+import { dbg } from '@/lib/debug-log';
 import { getAuthToken } from '@/lib/auth-token';
 import { getApiBase } from '@/lib/config';
 import { File } from 'expo-file-system';
@@ -14,7 +15,10 @@ function apiUrl(path: string): string {
 /** Заголовок входа: данные в API привязаны к пользователю из токена. */
 function authInit(init: RequestInit = {}): RequestInit {
   const token = getAuthToken();
-  if (!token) return init;
+  if (!token) {
+    dbg('api:request-without-token');
+    return init;
+  }
   return { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } };
 }
 

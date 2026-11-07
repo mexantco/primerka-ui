@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { dbg } from '@/lib/debug-log';
+
 import {
   deleteLook,
   deletePerson,
@@ -281,6 +283,18 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   },
 
   bootstrap: async () => {
+    // Дамп ключей: сразу видно, под каким префиксом лежат данные пользователей.
+    try {
+      const all = await AsyncStorage.getAllKeys();
+      const mine = all.filter((k) => k.startsWith('primerka'));
+      const sizes = await AsyncStorage.multiGet(mine);
+      dbg('storage:dump', {
+        keys: sizes.map(([k, v]) => `${k}=${v?.length ?? 0}`),
+      });
+      dbg('bootstrap:start', { hydrated: get().hydrated });
+    } catch (e) {
+      dbg('storage:dump-failed', { error: String(e) });
+    }
     try {
       const health = await fetchHealth();
       const routeraiOk = !!health.routerai;
@@ -328,6 +342,10 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
               : null,
             detailOpen: !!data.detailOpen && !!data.activeUid,
           });
+          dbg('products:restored', {
+            count: get().products.length,
+            uids: get().products.map((p) => p.uid).slice(0, 6),
+          });
           if (migrated.changed) void get().persistProducts();
         }
       }
@@ -348,6 +366,10 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       }
       if (!saved) {
         const persons = await fetchPersons();
+        dbg('persons:from-api', {
+          count: persons.length,
+          hashes: persons.map((p) => p.person_hash),
+        });
         if (persons.length) {
           const best = persons
             .slice()
@@ -1012,7 +1034,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   },
 
   slotWarning: () => duplicateLookSlotsWarning(get().products, get().lookSelected),
-  resetUserData: () =>
+  resetUserData: () => {
+    dbg('resetUserData');
     set({
       products: [],
       lookSelected: [],
@@ -1032,5 +1055,6 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       tryonFailKind: null,
       tryonMsg: '',
       tryonMsgKind: '',
-    }),
+    });
+  },
 }));
