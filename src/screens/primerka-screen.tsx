@@ -48,7 +48,13 @@ import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
-export function PrimerkaScreen({ onSignOut }: { onSignOut: () => void }) {
+export function PrimerkaScreen({
+  onSignOut,
+  accountPhone,
+}: {
+  onSignOut: () => void;
+  accountPhone?: string | null;
+}) {
   useIncomingWbProduct();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -918,6 +924,7 @@ export function PrimerkaScreen({ onSignOut }: { onSignOut: () => void }) {
         visible={profileOpen}
         onClose={() => setProfileOpen(false)}
         onSignOut={onSignOut}
+        account={accountPhone}
       />
     </View>
   );

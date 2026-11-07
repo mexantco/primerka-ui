@@ -11,6 +11,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaFontFamily } from '@/theme/primerka';
 
 type Tile = {
@@ -30,6 +31,7 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   onSignOut: () => void;
+  account?: string | null;
 };
 
 /**
@@ -44,7 +46,7 @@ type Props = {
  *
  * Работает только «Выход»: остальные плитки — заглушки до появления экранов.
  */
-export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
+export function ProfileSheet({ visible, onClose, onSignOut, account }: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
@@ -82,6 +84,9 @@ export function ProfileSheet({ visible, onClose, onSignOut }: Props) {
 
   const body = (
     <View style={styles.grid}>
+      {account ? (
+        <Text style={styles.account}>{formatRuPhoneInput(account)}</Text>
+      ) : null}
       {[TILES.slice(0, 2), TILES.slice(2)].map((row, rowIndex) => (
         <View key={rowIndex} style={styles.row}>
           {row.map((tile) => {
@@ -184,6 +189,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0)',
   },
   tilePressed: { opacity: 0.75 },
+  account: {
+    width: '100%',
+    marginBottom: 12,
+    textAlign: 'center',
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: 'rgba(250,250,250,0.72)',
+    letterSpacing: 0.3,
+  },
   tileLabel: {
     fontFamily: primerkaFontFamily,
     fontSize: 13,

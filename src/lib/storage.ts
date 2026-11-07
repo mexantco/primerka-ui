@@ -40,6 +40,9 @@ export async function readUserValue(legacyKey: string): Promise<string | null> {
 }
 
 export async function writeUserValue(legacyKey: string, value: string): Promise<void> {
+  // Без активного аккаунта не пишем: иначе отложенная запись после выхода
+  // ляжет в общий ключ, и его унаследует следующий пользователь.
+  if (!scope) return;
   await AsyncStorage.setItem(scoped(legacyKey), value);
 }
 
