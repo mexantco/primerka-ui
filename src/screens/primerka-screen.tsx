@@ -1,6 +1,10 @@
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import * as MediaLibrary from 'expo-media-library';
+import { saveToLibraryAsync as saveToLibraryLegacy } from 'expo-media-library/legacy';
+import * as Sharing from 'expo-sharing';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing as ReEasing,
@@ -259,7 +263,7 @@ export function PrimerkaScreen({
 
   // Фото для удержания «Оригинал»: локальный превью (свежая загрузка) или серверный кадр.
   const holdOriginalUri =
-    personPreviewUri || (personHash ? `${personImageUrl(personHash)}?v=${personHash.slice(0, 8)}` : null);
+    personPreviewUri || (personHash ? personImageUrl(personHash, personHash.slice(0, 8)) : null);
   useEffect(() => {
     if (holdOriginalUri && /^https?:/i.test(holdOriginalUri)) void Image.prefetch(holdOriginalUri);
   }, [holdOriginalUri]);
@@ -396,9 +400,9 @@ export function PrimerkaScreen({
     const bust = Date.now();
     const hash = encodeURIComponent(personHash);
     const candidates = [
-      `${getApiBase()}/api/person/${hash}/source/image?t=${bust}`,
-      `${personImageUrl(personHash)}?t=${bust}`,
-    ];
+      resolveMediaUrl(`/api/person/${hash}/source/image?t=${bust}`),
+      personImageUrl(personHash, bust),
+    ].filter((u): u is string => !!u);
     let url: string | null = null;
     for (const candidate of candidates) {
       try {
@@ -839,7 +843,7 @@ export function PrimerkaScreen({
                     await activatePerson(p.person_hash);
                   }}>
                   <Image
-                    source={{ uri: `${personImageUrl(p.person_hash)}?v=${p.person_hash.slice(0, 8)}` }}
+                    source={{ uri: personImageUrl(p.person_hash, p.person_hash.slice(0, 8)) }}
                     style={styles.personThumb}
                   />
                   <Text style={styles.personCap}>
@@ -1010,6 +1014,10 @@ function StageFullscreen({
   const zoomTy = useRef(new Animated.Value(0)).current;
   const wasVisible = useRef(false);
   const [holding, setHolding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinchScale = useSharedValue(1);
   const pinchSaved = useSharedValue(1);
   const pinchX = useSharedValue(0);
@@ -1097,6 +1105,87 @@ function StageFullscreen({
       Animated.timing(zoomTy, { toValue: dy, duration: 280, easing: fsEase, useNativeDriver: true }),
     ]).start(() => onClose());
   }, [height, onClose, origin, resetPinch, width, zoomTx, zoomTy, zoomX, zoomY]);
+
+  // Общая подготовка для галереи и шеринга: источник бывает любым — файл,
+  // http с сервера, data: из локального кэша, — поэтому сначала превращаем его
+  // в обычный локальный файл тем же приёмом, что и кроп: manipulateAsync
+  // принимает все три формата.
+  const ensureLocalFile = useCallback(async () => {
+    if (!currentUri) throw new Error('нет изображения для отправки');
+    const src = resolveMediaUrl(currentUri) || currentUri;
+    const local = await manipulateAsync(src, [], { compress: 0.95, format: SaveFormat.JPEG });
+    return local.uri;
+  }, [currentUri]);
+
+  // Сообщение внутри модалки: тост из корня приложения под полноэкранным
+  // просмотром не виден (это отдельное окно на iOS и диалог на Android).
+  const showNotice = useCallback((text: string) => {
+    setNotice(text);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+
+  // Запись в фотоальбом — новый API Expo: Asset.create под writeOnly-грант.
+  const saveToGallery = useCallback(async () => {
+    if (saving || !currentUri) return;
+    setSaving(true);
+    try {
+      const perm = await MediaLibrary.requestPermissionsAsync(true);
+      if (!perm.granted) {
+        Alert.alert(
+          'Нет доступа к галерее',
+          'Разрешите приложению запись в фотоальбом в настройках устройства — иначе лук не сохранится.',
+        );
+        return;
+      }
+      const uri = await ensureLocalFile();
+      try {
+        await MediaLibrary.Asset.create(uri);
+      } catch (newApiError) {
+        // Новый API местами требует полного доступа к фотоальбому; старый путь
+        // пишет по add-only-разрешению (iOS 11+), поэтому он идёт вторым.
+        try {
+          await saveToLibraryLegacy(uri);
+        } catch (legacyError) {
+          throw new Error(`${describeError(newApiError)} / ${describeError(legacyError)}`);
+        }
+      }
+      showNotice('Сохранено в галерею');
+    } catch (e) {
+      Alert.alert('Не удалось сохранить', describeError(e));
+    } finally {
+      setSaving(false);
+    }
+  }, [currentUri, ensureLocalFile, saving, showNotice]);
+
+  // Системный лист «поделиться» с самим файлом: получатель видит картинку,
+  // а не ссылку на сервер.
+  const shareLook = useCallback(async () => {
+    if (sharing || !currentUri) return;
+    setSharing(true);
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        showToast('Поделиться на этом устройстве недоступно');
+        return;
+      }
+      await Sharing.shareAsync(await ensureLocalFile(), {
+        mimeType: 'image/jpeg',
+        UTI: 'public.jpeg',
+        dialogTitle: 'Поделиться луком',
+      });
+    } catch (e) {
+      showToast(e);
+    } finally {
+      setSharing(false);
+    }
+  }, [currentUri, ensureLocalFile, sharing]);
 
   const stripOnPan = strip.onPan;
   const stripOnPanEnd = strip.onPanEnd;
@@ -1220,9 +1309,26 @@ function StageFullscreen({
             pointerEvents="none"
           />
         ) : null}
+        {notice ? (
+          <View
+            style={[styles.fsNotice, { bottom: Math.max(98, bottomInset + 88) }]}
+            pointerEvents="none">
+            <Text style={styles.fsNoticeText}>{notice}</Text>
+          </View>
+        ) : null}
         <View
           style={[styles.fsButtons, { bottom: Math.max(28, bottomInset + 16) }]}
           pointerEvents="box-none">
+          <IconBtn
+            label={sharing ? 'Отправляем…' : 'Поделиться'}
+            icon={sharing ? 'hourglass-outline' : 'share-outline'}
+            onPress={shareLook}
+          />
+          <IconBtn
+            label={saving ? 'Сохраняем…' : 'Сохранить в галерею'}
+            icon={saving ? 'hourglass-outline' : 'download-outline'}
+            onPress={saveToGallery}
+          />
           {holdUri ? (
             <IconBtn
               label="Оригинал"
@@ -1843,6 +1949,22 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 8,
+    overflow: 'hidden',
+    ...font,
+  },
+  fsNotice: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  fsNoticeText: {
+    color: '#fafafa',
+    fontSize: 13,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 10,
     overflow: 'hidden',
     ...font,
   },

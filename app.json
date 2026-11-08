@@ -72,7 +72,15 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Приложению нужно разрешение, чтобы сохранять готовые луки в вашу галерею.",
+          "savePhotosPermission": "Приложению нужно разрешение на запись, чтобы сохранять луки в вашу галерею."
+        }
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

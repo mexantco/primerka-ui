@@ -76,27 +76,48 @@ export async function getBalanceHistory(limit = 50): Promise<BalanceHistory> {
   return parseJson<BalanceHistory>(r);
 }
 
-export function personImageUrl(phash: string): string {
-  return apiUrl(`/api/person/${phash}/image`);
+// Картинки человека и луков закрыты медиа-токеном: сервер отдаёт его на сессию,
+// клиент подставляет в ссылку сам. Токен обновляется при каждом старте приложения.
+let mediaToken: string | null = null;
+
+export function setMediaToken(token: string | null): void {
+  mediaToken = token;
 }
 
-export function lookCacheImageUrl(phash: string, comboKey: string): string {
-  return apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}/image`);
-}
-
-export function resolveMediaUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  // file:// и content:// — уже локальные файлы устройства (кэш луков), не трогаем.
-  if (
-    url.startsWith('data:') ||
-    /^https?:\/\//i.test(url) ||
-    url.startsWith('file:') ||
-    url.startsWith('content:')
-  ) {
-    return url;
+export async function fetchMediaToken(): Promise<void> {
+  try {
+    const r = await fetch(apiUrl('/api/media-token'), authInit());
+    const data = await parseJson<{ token: string }>(r);
+    mediaToken = data.token;
+  } catch {
+    // без токена картинки ответят 403 — не валим из-за этого загрузку профиля
   }
-  const path = url.startsWith('/') ? url : `/${url}`;
-  const look = path.match(/^\/api\/look-cache\/([^/]+)\/(.+)\/image\/?(\?.*)?$/);
+}
+
+/** Единая сборка query: медиа-токен и версия файла для кэша. */
+function mediaQuery(bust?: string | number): string {
+  const parts: string[] = [];
+  if (mediaToken) parts.push(`mt=${encodeURIComponent(mediaToken)}`);
+  if (bust !== undefined && bust !== null && bust !== '') {
+    parts.push(`v=${encodeURIComponent(String(bust))}`);
+  }
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+export function personImageUrl(phash: string, bust?: string | number): string {
+  return apiUrl(`/api/person/${phash}/image`) + mediaQuery(bust);
+}
+
+export function lookCacheImageUrl(phash: string, comboKey: string, bust?: string | number): string {
+  return apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}/image`) + mediaQuery(bust);
+}
+
+/** Серверные пути картинок пересобираем с токеном; чужие/локальные URL не трогаем. */
+function signServerPath(pathWithQuery: string): string | null {
+  const [path, query = ''] = pathWithQuery.split('?');
+  const params = new URLSearchParams(query);
+  const bust = params.get('v') ?? params.get('t') ?? undefined;
+  const look = path.match(/^\/api\/look-cache\/([^/]+)\/(.+)\/image$/);
   if (look) {
     let combo = look[2];
     try {
@@ -104,9 +125,37 @@ export function resolveMediaUrl(url: string | null | undefined): string | null {
     } catch {
       /* combo stays as written */
     }
-    return lookCacheImageUrl(look[1], combo) + (look[3] || '');
+    return lookCacheImageUrl(look[1], combo, bust);
   }
-  return apiUrl(path);
+  const person = path.match(/^\/api\/person\/([^/]+)\/image$/);
+  if (person) return personImageUrl(person[1], bust);
+  const source = path.match(/^\/api\/person\/([^/]+)\/source\/image$/);
+  if (source) return apiUrl(`/api/person/${source[1]}/source/image`) + mediaQuery(bust);
+  return null;
+}
+
+export function resolveMediaUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  // file:// и content:// — уже локальные файлы устройства (кэш луков), не трогаем.
+  if (url.startsWith('data:') || url.startsWith('file:') || url.startsWith('content:')) {
+    return url;
+  }
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      // Ссылки на наш же API могли быть сохранены на устройстве без токена —
+      // их надо пересобрать, иначе после обновления сервера они дадут 403.
+      if (parsed.origin === getApiBase()) {
+        const signed = signServerPath(parsed.pathname + parsed.search);
+        if (signed) return signed;
+      }
+    } catch {
+      /* невалидный URL — вернём как есть */
+    }
+    return url;
+  }
+  const path = url.startsWith('/') ? url : `/${url}`;
+  return signServerPath(path) ?? apiUrl(path);
 }
 
 export type AuthChannel = 'telegram' | 'max';

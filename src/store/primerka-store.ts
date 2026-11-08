@@ -8,6 +8,7 @@ import {
   fetchHealth,
   fetchLookCache,
   fetchMe,
+  fetchMediaToken,
   fetchPersons,
   fetchProducts,
   pushProducts,
@@ -327,6 +328,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       dbg('storage:dump-failed', { error: String(e) });
     }
     try {
+      // Токен картинок нужен раньше первого кадра: без него /api/person/... даёт 403.
+      await fetchMediaToken();
       const health = await fetchHealth();
       const routeraiOk = !!health.routerai;
       set({
@@ -607,7 +610,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     }
     if (personHash) {
       set({
-        stageImageUri: `${personImageUrl(personHash)}?t=${Date.now()}`,
+        stageImageUri: personImageUrl(personHash, Date.now()),
         stageFocus: '__original__',
       });
     }
@@ -832,7 +835,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     } catch (error) {
       console.warn('primerka: save person hash', describeError(error), error);
     }
-    const stageImageUri = `${personImageUrl(phash)}?t=${Date.now()}`;
+    const stageImageUri = personImageUrl(phash, Date.now());
     set({
       personHash: phash,
       originalHash: sourceHash,
