@@ -82,3 +82,34 @@ export type BalanceHistory = {
   credits: number;
   items: BalanceOp[];
 };
+
+export type SupportTopic = 'payment' | 'generation' | 'account' | 'other';
+
+export type SupportStatus = 'new' | 'in_progress' | 'answered' | 'closed';
+
+export type SupportRequest = {
+  id: string;
+  topic: SupportTopic;
+  status: SupportStatus;
+  message: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  answer?: string | null;
+  unread?: boolean;
+};
+
+export type SupportList = {
+  items: SupportRequest[];
+  unread: number;
+  topics: SupportTopic[];
+};
+
+export type SupportMessage = {
+  author: 'user' | 'admin';
+  body: string;
+  created_at?: string | null;
+};
+
+export type SupportThread = SupportRequest & {
+  messages: SupportMessage[];
+};

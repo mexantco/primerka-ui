@@ -43,10 +43,11 @@ import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gal
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
 import { BalanceSheet } from '@/components/primerka/balance-sheet';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
+import { SupportSheet } from '@/components/primerka/support-sheet';
 import { showToast } from '@/components/primerka/toast';
 import { resetAccountLocalData } from '@/lib/storage';
 import { AppBackground, AppSheetBackground } from '@/components/primerka/app-background';
-import { fetchPersons, getApiBase, personImageUrl, resolveMediaUrl } from '@/lib/api';
+import { fetchPersons, getApiBase, listSupport, personImageUrl, resolveMediaUrl } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
@@ -121,6 +122,8 @@ export function PrimerkaScreen({
   const [regenOpen, setRegenOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [supportUnread, setSupportUnread] = useState(0);
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
   const [addManualOpen, setAddManualOpen] = useState(false);
@@ -146,6 +149,22 @@ export function PrimerkaScreen({
   const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
   const sheetP = useSharedValue(showProductSheet ? 1 : 0);
   const stageRef = useRef<View>(null);
+
+  // Непрочитанные ответы поддержки: цифра на плитке профиля.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const data = await listSupport();
+        if (alive) setSupportUnread(data.unread);
+      } catch {
+        // нет связи — точку просто не показываем
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [profileOpen]);
 
   // 402 от генерации — сервер сказал «пополните баланс», приподнимаем шит сами.
   useEffect(() => {
@@ -940,6 +959,8 @@ export function PrimerkaScreen({
         onClose={() => setProfileOpen(false)}
         onSignOut={onSignOut}
         onShowBalance={() => setBalanceOpen(true)}
+        onShowSupport={() => setSupportOpen(true)}
+        supportUnread={supportUnread}
         account={accountPhone}
         onResetData={() => {
           void (async () => {
@@ -951,6 +972,11 @@ export function PrimerkaScreen({
         }}
       />
       <BalanceSheet visible={balanceOpen} onClose={() => setBalanceOpen(false)} />
+      <SupportSheet
+        visible={supportOpen}
+        onClose={() => setSupportOpen(false)}
+        onUnreadChange={setSupportUnread}
+      />
     </View>
   );
 }

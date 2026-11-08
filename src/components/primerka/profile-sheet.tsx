@@ -15,17 +15,27 @@ import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaFontFamily } from '@/theme/primerka';
 
 type Tile = {
-  key: 'balance' | 'settings' | 'about' | 'signout';
+  key: 'balance' | 'support' | 'settings' | 'about' | 'signout';
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
 
 const TILES: Tile[] = [
   { key: 'balance', label: 'Баланс', icon: 'wallet-outline' },
+  { key: 'support', label: 'Поддержка', icon: 'chatbubble-ellipses-outline' },
   { key: 'settings', label: 'Настройки', icon: 'settings-outline' },
   { key: 'about', label: 'О приложении', icon: 'information-circle-outline' },
   { key: 'signout', label: 'Выход', icon: 'log-out-outline' },
 ];
+
+/** Плитки раскладываем парами: нечётная последняя занимает всю строку. */
+function tileRows(tiles: Tile[]): Tile[][] {
+  const rows: Tile[][] = [];
+  for (let i = 0; i < tiles.length; i += 2) {
+    rows.push(tiles.slice(i, i + 2));
+  }
+  return rows;
+}
 
 type Props = {
   visible: boolean;
@@ -36,6 +46,10 @@ type Props = {
   onResetData?: () => void;
   /** Поднять шит баланса (живёт на экране из-за стекла-подложки). */
   onShowBalance?: () => void;
+  /** Поднять шит поддержки. */
+  onShowSupport?: () => void;
+  /** Сколько обращений с непрочитанным ответом. */
+  supportUnread?: number;
 };
 
 /**
@@ -58,6 +72,8 @@ export function ProfileSheet({
   account,
   onResetData,
   onShowBalance,
+  onShowSupport,
+  supportUnread = 0,
 }: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
@@ -99,7 +115,7 @@ export function ProfileSheet({
       {account ? (
         <Text style={styles.account}>{formatRuPhoneInput(account)}</Text>
       ) : null}
-      {[TILES.slice(0, 2), TILES.slice(2)].map((row, rowIndex) => (
+      {tileRows(TILES).map((row, rowIndex) => (
         <View key={rowIndex} style={styles.row}>
           {row.map((tile) => {
             const danger = tile.key === 'signout';
@@ -117,6 +133,11 @@ export function ProfileSheet({
                   if (tile.key === 'balance' && onShowBalance) {
                     onClose();
                     onShowBalance();
+                    return;
+                  }
+                  if (tile.key === 'support' && onShowSupport) {
+                    onClose();
+                    onShowSupport();
                     return;
                   }
                   if (tile.key === 'settings' && onResetData) {
@@ -140,6 +161,11 @@ export function ProfileSheet({
                 style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
                 <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />
                 <Text style={[styles.tileLabel, danger && styles.tileLabelDanger]}>{tile.label}</Text>
+                {tile.key === 'support' && supportUnread > 0 ? (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{supportUnread}</Text>
+                  </View>
+                ) : null}
               </Pressable>
             );
           })}
@@ -212,7 +238,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.22)',
   },
   // Фиксированная высота: ряды делят её поровну, поэтому плитки ровные.
-  grid: { height: 200, gap: 10 },
+  grid: { height: 288, gap: 10 },
   row: { flex: 1, flexDirection: 'row', gap: 10 },
   tile: {
     flex: 1,
@@ -235,6 +261,19 @@ const styles = StyleSheet.create({
     color: 'rgba(250,250,250,0.72)',
     letterSpacing: 0.3,
   },
+  badge: {
+    position: 'absolute',
+    top: 8,
+    right: 12,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    backgroundColor: '#86efac',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { fontFamily: primerkaFontFamily, fontSize: 12, fontWeight: '700', color: '#0b0b0e' },
   tileLabel: {
     fontFamily: primerkaFontFamily,
     fontSize: 13,

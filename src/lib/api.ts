@@ -8,6 +8,8 @@ export { getApiBase } from '@/lib/config';
 import type {
   Balance,
   BalanceHistory,
+  SupportList,
+  SupportThread,
   HealthResponse,
   LookCacheRow,
   Product,
@@ -102,6 +104,40 @@ function mediaQuery(bust?: string | number): string {
     parts.push(`v=${encodeURIComponent(String(bust))}`);
   }
   return parts.length ? `?${parts.join('&')}` : '';
+}
+
+export async function listSupport(): Promise<SupportList> {
+  const r = await fetch(apiUrl('/api/support'), authInit());
+  return parseJson<SupportList>(r);
+}
+
+export async function createSupport(topic: string, message: string): Promise<SupportThread> {
+  const r = await fetch(
+    apiUrl('/api/support'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic, message }),
+    }),
+  );
+  return parseJson<SupportThread>(r);
+}
+
+export async function getSupportThread(id: string): Promise<SupportThread> {
+  const r = await fetch(apiUrl(`/api/support/${encodeURIComponent(id)}`), authInit());
+  return parseJson<SupportThread>(r);
+}
+
+export async function replySupport(id: string, message: string): Promise<SupportThread> {
+  const r = await fetch(
+    apiUrl(`/api/support/${encodeURIComponent(id)}/messages`),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }),
+  );
+  return parseJson<SupportThread>(r);
 }
 
 export function personImageUrl(phash: string, bust?: string | number): string {
