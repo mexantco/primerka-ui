@@ -64,6 +64,8 @@ export type Balance = {
   credits: number;
   welcome_credits?: number;
   packages?: BalancePackage[];
+  /** Ключи терминала заданы: приложение показывает кнопки оплаты. */
+  topup_available?: boolean;
   /** цена каждого лука в кредитах: 1..N вещей */
   price_sheet?: Record<string, number>;
 };
@@ -112,4 +114,19 @@ export type SupportMessage = {
 
 export type SupportThread = SupportRequest & {
   messages: SupportMessage[];
+};
+
+export type TopupInit = {
+  topup_id: string;
+  amount_rub: number;
+  credits: number;
+  payment_url: string;
+};
+
+export type TopupStatus = {
+  topup_id: string;
+  status: 'pending' | 'paid' | 'failed' | 'refunded';
+  amount_rub: number;
+  credits: number;
+  balance: number;
 };

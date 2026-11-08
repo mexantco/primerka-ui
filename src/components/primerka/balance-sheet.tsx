@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { getGlassCapabilities, LiquidGlassView } from 'react-native-liquid-glassmorphism';
 import Reanimated, {
   Easing,
@@ -10,7 +20,8 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getBalance, getBalanceHistory } from '@/lib/api';
+import { getBalance, getBalanceHistory, getTopup, topupInit } from '@/lib/api';
+import { showToast } from '@/components/primerka/toast';
 import { describeError } from '@/lib/errors';
 import type { BalanceOp, BalancePackage } from '@/lib/types';
 import { usePrimerkaStore } from '@/store/primerka-store';
@@ -50,6 +61,9 @@ export function BalanceSheet({ visible, onClose }: Props) {
   const [ops, setOps] = useState<BalanceOp[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [available, setAvailable] = useState(false);
+  const [busyRub, setBusyRub] = useState<number | null>(null);
+  const [waitingId, setWaitingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -58,6 +72,7 @@ export function BalanceSheet({ visible, onClose }: Props) {
       const [balance, history] = await Promise.all([getBalance(), getBalanceHistory(30)]);
       setCredits(balance.credits);
       setPackages(balance.packages ?? []);
+      setAvailable(!!balance.topup_available);
       if (balance.price_sheet) setPriceSheet(balance.price_sheet);
       setOps(history.items);
       usePrimerkaStore.setState({ credits: balance.credits });
@@ -89,6 +104,18 @@ export function BalanceSheet({ visible, onClose }: Props) {
     return () => sub.remove();
   }, [visible, onClose]);
 
+  // Банк подтверждает оплату уведомлением, поэтому ждём статус опросом:
+  // успешный возврат из банка сам по себе ещё не значит, что деньги пришли.
+  const waitForPayment = useCallback(async (topupId: string) => {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const state = await getTopup(topupId);
+      if (state.status === 'paid') return state;
+      if (state.status === 'failed') throw new Error('Банк отклонил платёж');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    return null;
+  }, []);
+
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: (1 - progress.value) * 360 }],
   }));
@@ -98,6 +125,29 @@ export function BalanceSheet({ visible, onClose }: Props) {
 
   const { tier } = getGlassCapabilities();
   const glass = tier !== 'none';
+
+
+  const startTopup = async (rub: number) => {
+    if (busyRub) return;
+    setBusyRub(rub);
+    try {
+      const init = await topupInit(rub);
+      setWaitingId(init.topup_id);
+      await WebBrowser.openAuthSessionAsync(init.payment_url, 'primerka://');
+      const paid = await waitForPayment(init.topup_id);
+      if (paid) {
+        showToast(`Зачислено ${paid.credits} кредитов`);
+        await load();
+      } else {
+        showToast('Платёж пока не подтверждён — загляните через минуту');
+      }
+    } catch (e) {
+      showToast(e);
+    } finally {
+      setWaitingId(null);
+      setBusyRub(null);
+    }
+  };
 
   // Цена лука из прайса: чем больше вещей в примерке, тем дороже лук.
   const lookPrice = priceSheet['2'] ?? priceSheet['3'] ?? null;
@@ -119,12 +169,37 @@ export function BalanceSheet({ visible, onClose }: Props) {
       {packages.length ? (
         <View style={styles.packages}>
           {packages.map((p) => (
-            <View key={p.rub} style={styles.packageChip}>
-              <Text style={styles.packageRub}>{p.rub} ₽</Text>
-              <Text style={styles.packageCredits}>{p.credits} кр</Text>
-            </View>
+            <Pressable
+              key={p.rub}
+              disabled={!available || busyRub !== null}
+              onPress={() => void startTopup(p.rub)}
+              accessibilityRole="button"
+              accessibilityLabel={`Пополнить на ${p.rub} рублей`}
+              style={({ pressed }) => [
+                styles.packageChip,
+                available && styles.packageChipActive,
+                pressed && { opacity: 0.8 },
+              ]}>
+              {busyRub === p.rub ? (
+                <ActivityIndicator size="small" color="#0b0b0e" />
+              ) : (
+                <>
+                  <Text style={[styles.packageRub, available && styles.packageTextActive]}>
+                    {p.rub} ₽
+                  </Text>
+                  <Text style={[styles.packageCredits, available && styles.packageTextActive]}>
+                    {p.credits} кр
+                  </Text>
+                </>
+              )}
+            </Pressable>
           ))}
         </View>
+      ) : null}
+      {!available ? (
+        <Text style={styles.hint}>Пополнение подключается — терминал банка ещё не настроен</Text>
+      ) : waitingId ? (
+        <Text style={styles.hint}>Проверяем платёж…</Text>
       ) : null}
 
       <ScrollView style={styles.history} contentContainerStyle={styles.historyContent}>
@@ -246,7 +321,10 @@ const styles = StyleSheet.create({
   packageChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    minWidth: 104,
+    minHeight: 34,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -254,6 +332,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.28)',
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
+  packageChipActive: { backgroundColor: '#fafafa', borderColor: '#fafafa' },
+  packageTextActive: { color: '#0b0b0e' },
   packageRub: { fontFamily: primerkaFontFamily, fontSize: 13, fontWeight: '600', color: '#fafafa' },
   packageCredits: { fontFamily: primerkaFontFamily, fontSize: 12, color: 'rgba(250,250,250,0.65)' },
   history: { flexGrow: 0, flexShrink: 1 },

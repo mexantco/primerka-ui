@@ -8,6 +8,8 @@ export { getApiBase } from '@/lib/config';
 import type {
   Balance,
   BalanceHistory,
+  TopupInit,
+  TopupStatus,
   SupportList,
   SupportThread,
   HealthResponse,
@@ -104,6 +106,23 @@ function mediaQuery(bust?: string | number): string {
     parts.push(`v=${encodeURIComponent(String(bust))}`);
   }
   return parts.length ? `?${parts.join('&')}` : '';
+}
+
+export async function topupInit(packageRub: number): Promise<TopupInit> {
+  const r = await fetch(
+    apiUrl('/api/payments/topup-init'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ package_rub: packageRub }),
+    }),
+  );
+  return parseJson<TopupInit>(r);
+}
+
+export async function getTopup(topupId: string): Promise<TopupStatus> {
+  const r = await fetch(apiUrl(`/api/payments/topup/${encodeURIComponent(topupId)}`), authInit());
+  return parseJson<TopupStatus>(r);
 }
 
 export async function listSupport(): Promise<SupportList> {
