@@ -20,6 +20,7 @@ const font = { fontFamily: primerkaFontFamily };
 
 export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
   const [phone, setPhone] = useState('+7');
+  const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState<AuthChannel | null>(null);
   const normalized = normalizeRuPhone(phone);
 
@@ -28,7 +29,10 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     setBusy(channel);
     try {
       const started = await authStart(normalized);
-      const session = await authComplete(started.request_id, channel);
+      const session = await authComplete(started.request_id, channel, inviteCode);
+      if (session.referral?.applied) {
+        showToast(`Код принят: +${session.referral.bonus_credits} кредитов за первый лук`);
+      }
       onSignedIn(session);
     } catch (error) {
       showToast(error);
@@ -51,6 +55,17 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
             textContentType="telephoneNumber"
             autoComplete="tel"
             placeholder="+7"
+            placeholderTextColor={primerkaColors.placeholder}
+            style={styles.input}
+            editable={!busy}
+          />
+          <TextInput
+            value={inviteCode}
+            onChangeText={(value) => setInviteCode(value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={8}
+            placeholder="Код друга (если есть)"
             placeholderTextColor={primerkaColors.placeholder}
             style={styles.input}
             editable={!busy}

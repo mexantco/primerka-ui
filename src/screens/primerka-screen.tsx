@@ -42,6 +42,7 @@ import {
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
 import { BalanceSheet } from '@/components/primerka/balance-sheet';
+import { InviteSheet } from '@/components/primerka/invite-sheet';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
 import { SupportSheet } from '@/components/primerka/support-sheet';
 import { showToast } from '@/components/primerka/toast';
@@ -123,6 +124,7 @@ export function PrimerkaScreen({
   const [profileOpen, setProfileOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [supportUnread, setSupportUnread] = useState(0);
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
@@ -960,6 +962,7 @@ export function PrimerkaScreen({
         onSignOut={onSignOut}
         onShowBalance={() => setBalanceOpen(true)}
         onShowSupport={() => setSupportOpen(true)}
+        onShowInvite={() => setInviteOpen(true)}
         supportUnread={supportUnread}
         account={accountPhone}
         onResetData={() => {
@@ -972,6 +975,7 @@ export function PrimerkaScreen({
         }}
       />
       <BalanceSheet visible={balanceOpen} onClose={() => setBalanceOpen(false)} />
+      <InviteSheet visible={inviteOpen} onClose={() => setInviteOpen(false)} />
       <SupportSheet
         visible={supportOpen}
         onClose={() => setSupportOpen(false)}

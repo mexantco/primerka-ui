@@ -8,6 +8,7 @@ export { getApiBase } from '@/lib/config';
 import type {
   Balance,
   BalanceHistory,
+  ReferralStats,
   TopupInit,
   TopupStatus,
   SupportList,
@@ -230,6 +231,9 @@ export type AuthSession = {
   channel: AuthChannel;
   /** Неизменяемый id: к нему привязаны локальные данные на устройстве. */
   user_id: string;
+  /** Личный код приглашения — им делятся с друзьями. */
+  referral_code?: string;
+  referral?: { applied: boolean; bonus_credits: number; reason?: string };
 };
 
 export async function authStart(phone: string): Promise<AuthStartResponse> {
@@ -241,13 +245,28 @@ export async function authStart(phone: string): Promise<AuthStartResponse> {
   return parseJson(r);
 }
 
-export async function authComplete(requestId: string, channel: AuthChannel): Promise<AuthSession> {
+export async function authComplete(
+  requestId: string,
+  channel: AuthChannel,
+  referralCode?: string,
+): Promise<AuthSession> {
+  const code = referralCode?.trim().toUpperCase();
   const r = await fetch(apiUrl('/api/auth/complete'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ request_id: requestId, channel }),
+    body: JSON.stringify({
+      request_id: requestId,
+      channel,
+      ...(code ? { referral_code: code } : {}),
+    }),
   });
   return parseJson(r);
+}
+
+/** Реферальная программа: код, ссылка, друзья и заработанные кредиты. */
+export async function getReferral(): Promise<ReferralStats> {
+  const r = await fetch(apiUrl('/api/referral'), authInit());
+  return parseJson<ReferralStats>(r);
 }
 
 /** Товары профиля: сервер — источник истины, телефон держит кэш для офлайна. */

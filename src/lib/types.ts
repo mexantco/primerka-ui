@@ -130,3 +130,22 @@ export type TopupStatus = {
   credits: number;
   balance: number;
 };
+
+export type ReferralFriend = {
+  phone: string;
+  status: 'registered' | 'paid' | 'rewarded';
+  created_at?: string | null;
+  reward_credits: number;
+};
+
+export type ReferralStats = {
+  code: string;
+  link: string;
+  friend_bonus_credits: number;
+  share_pct: number;
+  visits: number;
+  registered: number;
+  paid: number;
+  earned_credits: number;
+  invited: ReferralFriend[];
+};

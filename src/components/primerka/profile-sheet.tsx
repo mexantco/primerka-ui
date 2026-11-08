@@ -15,13 +15,14 @@ import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaFontFamily } from '@/theme/primerka';
 
 type Tile = {
-  key: 'balance' | 'support' | 'settings' | 'about' | 'signout';
+  key: 'balance' | 'invite' | 'support' | 'settings' | 'about' | 'signout';
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
 
 const TILES: Tile[] = [
   { key: 'balance', label: 'Баланс', icon: 'wallet-outline' },
+  { key: 'invite', label: 'Пригласить', icon: 'gift-outline' },
   { key: 'support', label: 'Поддержка', icon: 'chatbubble-ellipses-outline' },
   { key: 'settings', label: 'Настройки', icon: 'settings-outline' },
   { key: 'about', label: 'О приложении', icon: 'information-circle-outline' },
@@ -48,6 +49,8 @@ type Props = {
   onShowBalance?: () => void;
   /** Поднять шит поддержки. */
   onShowSupport?: () => void;
+  /** Поднять шит приглашения друга. */
+  onShowInvite?: () => void;
   /** Сколько обращений с непрочитанным ответом. */
   supportUnread?: number;
 };
@@ -73,6 +76,7 @@ export function ProfileSheet({
   onResetData,
   onShowBalance,
   onShowSupport,
+  onShowInvite,
   supportUnread = 0,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -133,6 +137,11 @@ export function ProfileSheet({
                   if (tile.key === 'balance' && onShowBalance) {
                     onClose();
                     onShowBalance();
+                    return;
+                  }
+                  if (tile.key === 'invite' && onShowInvite) {
+                    onClose();
+                    onShowInvite();
                     return;
                   }
                   if (tile.key === 'support' && onShowSupport) {
