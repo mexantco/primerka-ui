@@ -31,7 +31,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
       const started = await authStart(normalized);
       const session = await authComplete(started.request_id, channel, inviteCode);
       if (session.referral?.applied) {
-        showToast(`Код принят: +${session.referral.bonus_credits} кредитов за первый лук`);
+        showToast(`Код принят: +${session.referral.bonus_credits} кредитов к бесплатным примеркам`);
       }
       onSignedIn(session);
     } catch (error) {

@@ -119,8 +119,9 @@ export function InviteSheet({ visible, onClose, onBack }: Props) {
           </View>
 
           <Text style={styles.explain}>
-            Друг вводит код при регистрации и получает {data.friend_bonus_credits} кредитов —
-            этого хватает на лук из четырёх вещей. Вам приходит доля маржи с его первого пополнения.
+            Без кода новичку дают {data.welcome_credits ?? 6} кредитов, а по вашему коду —
+            {data.friend_total_credits ?? (data.welcome_credits ?? 6) + data.friend_bonus_credits}.
+            Вам приходит доля маржи с его первого пополнения.
           </Text>
 
           <View style={styles.stats}>

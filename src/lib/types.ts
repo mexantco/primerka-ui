@@ -148,6 +148,9 @@ export type ReferralStats = {
   code: string;
   link: string;
   friend_bonus_credits: number;
+  /** Сколько кредитов получает новичок по коду: приветственные плюс бонус. */
+  friend_total_credits?: number;
+  welcome_credits?: number;
   share_pct: number;
   visits: number;
   registered: number;
