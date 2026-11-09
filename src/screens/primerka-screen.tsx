@@ -29,6 +29,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CropModal } from '@/components/primerka/crop-modal';
@@ -1473,6 +1474,22 @@ function ProductSheetFields({
   onToggleTitle: () => void;
   onSelectImage: (url: string) => void;
 }) {
+  // Ссылка на страницу товара: у карточек WB она есть всегда, у ручных — если её ввели.
+  const productUrl = (active?.card?.url || '').trim();
+  const openableUrl = /^https?:\/\//i.test(productUrl) ? productUrl : null;
+
+  const openProductSite = async () => {
+    if (!openableUrl) return;
+    try {
+      // Внутриприложенческий браузер: пользователь возвращается в примерку одним тапом.
+      await openBrowserAsync(openableUrl, {
+        presentationStyle: WebBrowserPresentationStyle.AUTOMATIC,
+      });
+    } catch (e) {
+      showToast(e);
+    }
+  };
+
   const body = (
     <View style={[styles.detail, compact && styles.detailCompact]}>
       {addMode ? (
@@ -1528,6 +1545,16 @@ function ProductSheetFields({
           <Text style={styles.meta}>
             лейбл: {active.card.garment_label || '—'} · тип: {slotLabelRu(garmentSlotForProduct(active))}
           </Text>
+          {openableUrl ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Открыть товар на сайте"
+              onPress={() => void openProductSite()}
+              style={({ pressed }) => [styles.siteLink, pressed && { opacity: 0.7 }]}>
+              <Ionicons name="open-outline" size={14} color={primerkaColors.accent} />
+              <Text style={styles.siteLinkText}>Открыть товар на сайте</Text>
+            </Pressable>
+          ) : null}
           <View style={styles.btnRow}>
             <Btn fill label="Примерить сразу" disabled={tryonBusy} onPress={onTryOn} />
             <Btn
@@ -1771,6 +1798,19 @@ const styles = StyleSheet.create({
   detail: { paddingBottom: 4 },
   detailCompact: { paddingHorizontal: 8, paddingTop: 8, paddingBottom: 10 },
   detailTitle: { fontSize: 15, fontWeight: '600', marginBottom: 6, color: primerkaColors.text, ...font },
+  siteLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    alignSelf: 'flex-start',
+  },
+  siteLinkText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: primerkaColors.accent,
+  },
   meta: { fontSize: 13, color: primerkaColors.chipMeta, lineHeight: 18, ...font },
   input: {
     borderRadius: primerkaLayout.fieldRadius,
