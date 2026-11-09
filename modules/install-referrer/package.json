@@ -1,0 +1,9 @@
+{
+  "name": "install-referrer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Код приглашения, который магазин приложений передал при установке",
+  "peerDependencies": {
+    "expo": "*"
+  }
+}

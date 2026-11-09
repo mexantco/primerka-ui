@@ -8,6 +8,9 @@ export const LS_ORIGINAL_BY_PERSON = 'primerka_original_by_person_v1';
 export const LS_PRODUCTS = 'primerka_products_v2';
 export const LS_LOOKS = 'primerka_looks_v1';
 export const LS_SESSION = 'primerka_session_v1';
+/** Код приглашения из магазина или буфера: живёт до регистрации, поэтому без скоупа. */
+export const LS_PENDING_REFERRAL = 'primerka_pending_referral_v1';
+export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /**
  * Привязка локальных данных к аккаунту: телефон используется как часть ключа.
@@ -15,6 +18,26 @@ export const LS_SESSION = 'primerka_session_v1';
  * устройстве. Ставится при загрузке сессии и при входе, снимается при выходе.
  */
 let scope: string | null = null;
+
+/** Код приглашения до регистрации: аккаунта ещё нет, поэтому ключ без скоупа. */
+export async function readPendingReferral(): Promise<string | null> {
+  try {
+    const value = await AsyncStorage.getItem(LS_PENDING_REFERRAL);
+    const code = (value || '').toUpperCase();
+    return code && [...code].every((ch) => CODE_ALPHABET.includes(ch)) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writePendingReferral(code: string | null): Promise<void> {
+  try {
+    if (code) await AsyncStorage.setItem(LS_PENDING_REFERRAL, code.toUpperCase());
+    else await AsyncStorage.removeItem(LS_PENDING_REFERRAL);
+  } catch {
+    /* не критично: код можно ввести руками */
+  }
+}
 
 export function setStorageScope(phone: string | null): void {
   scope = phone;

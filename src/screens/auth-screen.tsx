@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,6 +14,7 @@ import { AppBackground } from '@/components/primerka/app-background';
 import { showToast } from '@/components/primerka/toast';
 import { authComplete, authStart, type AuthChannel, type AuthSession } from '@/lib/api';
 import { formatRuPhoneInput, normalizeRuPhone } from '@/lib/phone';
+import { readPendingReferral, writePendingReferral } from '@/lib/storage';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
 const font = { fontFamily: primerkaFontFamily };
@@ -21,6 +22,17 @@ const font = { fontFamily: primerkaFontFamily };
 export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
   const [phone, setPhone] = useState('+7');
   const [inviteCode, setInviteCode] = useState('');
+
+  // Код мог приехать из магазина (referrer) или из буфера обмена — подставляем сами.
+  useEffect(() => {
+    let alive = true;
+    void readPendingReferral().then((code) => {
+      if (alive && code) setInviteCode(code);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [busy, setBusy] = useState<AuthChannel | null>(null);
   const normalized = normalizeRuPhone(phone);
 
@@ -32,6 +44,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
       const session = await authComplete(started.request_id, channel, inviteCode);
       if (session.referral?.applied) {
         showToast(`Код принят: +${session.referral.bonus_credits} кредитов к бесплатным примеркам`);
+        void writePendingReferral(null);
       }
       onSignedIn(session);
     } catch (error) {

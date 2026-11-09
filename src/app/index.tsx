@@ -5,6 +5,7 @@ import type { AuthSession } from '@/lib/api';
 import { dbg } from '@/lib/debug-log';
 import { clearSession, loadSession, saveSession } from '@/lib/session';
 import { setStorageScope } from '@/lib/storage';
+import { capturePendingReferral } from '@/lib/store-referrer';
 import { AuthScreen } from '@/screens/auth-screen';
 import { PrimerkaScreen } from '@/screens/primerka-screen';
 import { usePrimerkaStore } from '@/store/primerka-store';
@@ -15,6 +16,9 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
+    // Магазин отдаёт код установки только один раз — забираем при первом запуске
+    // и храним до регистрации (она может случиться позже).
+    void capturePendingReferral();
     loadSession()
       .then((saved) => {
         // Скоуп до первого чтения хранилища: иначе стор возьмёт чужие данные.
