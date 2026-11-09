@@ -625,7 +625,12 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         stageImageUri: personImageUrl(personHash, Date.now()),
         stageFocus: '__original__',
       });
+      return;
     }
+    // Ни фото, ни превью: показывать нечего, значит сцену надо погасить, а не
+    // оставлять в ней то, что было до смены аккаунта.
+    if (get().stageImageUri) dbg('stage:cleared-no-person');
+    set({ stageImageUri: null, stageFocus: '__original__' });
   },
 
   showResultRow: (row, ck, opts) => {
@@ -1201,6 +1206,12 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       tryonFailKind: null,
       tryonMsg: '',
       tryonMsgKind: '',
+      // Без этого на сцене оставался лук предыдущего аккаунта: у нового пользователя
+      // ни фото, ни луков, поэтому перерисовать картинку ему нечем.
+      stageImageUri: null,
+      tryonBusy: false,
+      credits: null,
+      needTopup: false,
     });
   },
 }));

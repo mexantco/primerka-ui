@@ -36,6 +36,9 @@ export default function Home() {
       <AuthScreen
         onSignedIn={(next) => {
           dbg('session:signin', { phone: next.phone });
+          // Чистим память до монтирования экрана: вход мог случиться и без «Выхода»,
+          // а держать в сторе чужой профиль нельзя.
+          usePrimerkaStore.getState().resetUserData();
           setStorageScope(next.user_id);
           setSession(next);
           void saveSession(next);
