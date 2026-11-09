@@ -12,6 +12,7 @@ import {
   fetchPersons,
   fetchProducts,
   pushProducts,
+  cacheProductImage,
   deleteProductOnServer,
   setActivePersonOnServer,
   setProductSelectedIndex,
@@ -34,6 +35,7 @@ import { describeError } from '@/lib/errors';
 import { showToast } from '@/components/primerka/toast';
 import { duplicateLookSlotsWarning } from '@/lib/garment';
 import { resolveGarmentImageUrl } from '@/lib/garment-image-url';
+import { productSelectedImage } from '@/lib/product-image';
 import {
   LS_ORIGINAL_HASH,
   LS_PERSON_HASH,
@@ -229,6 +231,8 @@ type PrimerkaActions = {
   syncProductsFromLooks: () => Promise<void>;
   pickForProduct: (uid: string) => Promise<void>;
   selectProductImage: (uid: string, url: string) => void;
+  /** Скопировать выбранный кадр товара к себе (маркетплейсный CDN не вечен). */
+  cacheSelectedImage: (uid: string, source?: string) => Promise<void>;
   deleteProduct: (uid: string) => void;
   tryOnNow: (uid: string) => Promise<void>;
   runTryonRequest: (opts?: {
@@ -886,7 +890,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     });
     await get().persistProducts();
     void syncProductToServer(product);
-    if (images.length > 1) await get().pickForProduct(uid);
+    if (images.length > 1) {
+      await get().pickForProduct(uid);
+    } else {
+      void get().cacheSelectedImage(uid, product.selectedUrl);
+    }
     get().syncStageFromSelection();
   },
 
@@ -934,6 +942,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       },
       images: [imageUrl],
       selectedUrl: imageUrl,
+      localImageUrl: imageUrl.startsWith('/api/product-image/') ? imageUrl : undefined,
+      localImageSource: imageUrl.startsWith('/api/product-image/') ? imageUrl : undefined,
       pickInfo: 'Фото загружено вручную.',
       addedAt: Date.now(),
     };
@@ -961,6 +971,29 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     set({ products: normalizeProducts(get().products.map((x) => (x.uid === uid ? { ...p } : x))) });
     await get().persistProducts();
     void syncProductToServer(p);
+    void get().cacheSelectedImage(uid, p.selectedUrl);
+  },
+
+  cacheSelectedImage: async (uid, source) => {
+    const current = get().getProduct(uid);
+    const frame = (source || current?.selectedUrl || '').trim();
+    if (!current || !frame) return;
+    if (frame.startsWith('data:') || frame.startsWith('/api/product-image/')) return;
+    try {
+      const { url } = await cacheProductImage(uid, frame);
+      set({
+        products: normalizeProducts(
+          get().products.map((p) =>
+            p.uid === uid ? { ...p, localImageUrl: url, localImageSource: frame } : p,
+          ),
+        ),
+      });
+      await get().persistProducts();
+      dbg('product:frame-cached', { uid });
+    } catch (e) {
+      // Не критично: картинка ещё доступна по исходной ссылке.
+      dbg('product:frame-cache-failed', { uid, error: String(e) });
+    }
   },
 
   selectProductImage: (uid, url) => {
@@ -979,6 +1012,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       setProductSelectedIndex(uid, index).catch((e) =>
         dbg('product:selected-sync-failed', { uid, error: String(e) }),
       );
+      // И сразу тянем копию кадра: дальше товар не зависит от CDN маркетплейса.
+      void get().cacheSelectedImage(uid, url);
     }
     get().syncStageFromSelection();
   },
@@ -1026,7 +1061,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     const items = await Promise.all(
       act.map(async (p) => ({
         product_id: p.card.id,
-        image_url: await resolveGarmentImageUrl(p.selectedUrl!),
+        image_url: await resolveGarmentImageUrl(productSelectedImage(p)!),
         label: p.card.garment_label || 'garment',
       })),
     );

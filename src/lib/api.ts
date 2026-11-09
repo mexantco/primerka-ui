@@ -152,6 +152,19 @@ export async function setProductSelectedIndex(uid: string, index: number): Promi
   await parseJson<{ ok: boolean }>(r);
 }
 
+/** Скопировать выбранный кадр вещи к нам и получить ссылку на свою копию. */
+export async function cacheProductImage(uid: string, url: string): Promise<{ url: string }> {
+  const r = await fetch(
+    apiUrl(`/api/products/${encodeURIComponent(uid)}/cache-image`),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    }),
+  );
+  return parseJson<{ url: string }>(r);
+}
+
 export async function listSupport(): Promise<SupportList> {
   const r = await fetch(apiUrl('/api/support'), authInit());
   return parseJson<SupportList>(r);

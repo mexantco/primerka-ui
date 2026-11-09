@@ -14,6 +14,10 @@ export type Product = {
   card: ProductCard;
   images: string[];
   selectedUrl?: string;
+  /** Наша копия выбранного кадра: маркетплейсный CDN однажды может отвалиться. */
+  localImageUrl?: string;
+  /** С какого кадра снята копия — по нему понимаем, актуальна ли она. */
+  localImageSource?: string;
   bestIndex?: number;
   pickInfo?: string;
   /** Unix ms; лента товаров: слева новые, справа старые */

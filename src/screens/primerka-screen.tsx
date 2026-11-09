@@ -53,6 +53,7 @@ import { fetchPersons, getApiBase, listSupport, personImageUrl, resolveMediaUrl 
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
+import { productSelectedImage } from '@/lib/product-image';
 import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
@@ -367,7 +368,7 @@ export function PrimerkaScreen({
   const productThumb = useCallback(
     (uid: string) => {
       const p = products.find((x) => x.uid === uid);
-      return p?.selectedUrl || p?.images?.[0] || null;
+      return productSelectedImage(p) || p?.images?.[0] || null;
     },
     [products],
   );
@@ -1590,6 +1591,8 @@ function ProductSheetFields({
             }}>
             {(active.images || []).map((url, i) => {
               const selected = url === active.selectedUrl;
+              // Выбранный кадр показываем из нашей копии: CDN маркетплейса не вечен.
+              const viewUrl = selected ? productSelectedImage(active) || url : url;
               return (
                 <Pressable key={url} onPress={() => onSelectImage(url)}>
                   <View
@@ -1598,7 +1601,7 @@ function ProductSheetFields({
                       selected && styles.thumbSelected,
                       active.bestIndex === i + 1 && !selected && styles.thumbBest,
                     ]}>
-                    <Image source={{ uri: url }} style={styles.thumbImg} contentFit="cover" />
+                    <Image source={{ uri: viewUrl }} style={styles.thumbImg} contentFit="cover" />
                   </View>
                 </Pressable>
               );
