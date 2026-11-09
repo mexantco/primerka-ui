@@ -976,11 +976,30 @@ export function PrimerkaScreen({
           })();
         }}
       />
-      <BalanceSheet visible={balanceOpen} onClose={() => setBalanceOpen(false)} />
-      <InviteSheet visible={inviteOpen} onClose={() => setInviteOpen(false)} />
+      <BalanceSheet
+        visible={balanceOpen}
+        onClose={() => setBalanceOpen(false)}
+        onBack={() => {
+          // Возврат в профиль: из него баланс и открывали.
+          setBalanceOpen(false);
+          setProfileOpen(true);
+        }}
+      />
+      <InviteSheet
+        visible={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        onBack={() => {
+          setInviteOpen(false);
+          setProfileOpen(true);
+        }}
+      />
       <SupportSheet
         visible={supportOpen}
         onClose={() => setSupportOpen(false)}
+        onBack={() => {
+          setSupportOpen(false);
+          setProfileOpen(true);
+        }}
         onUnreadChange={setSupportUnread}
       />
     </View>

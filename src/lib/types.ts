@@ -70,6 +70,8 @@ export type Balance = {
   packages?: BalancePackage[];
   /** Ключи терминала заданы: приложение показывает кнопки оплаты. */
   topup_available?: boolean;
+  /** Стенд разрешает тестовое пополнение без банка. */
+  mock_topup?: boolean;
   /** цена каждого лука в кредитах: 1..N вещей */
   price_sheet?: Record<string, number>;
 };

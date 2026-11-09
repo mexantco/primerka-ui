@@ -20,13 +20,15 @@ import { primerkaFontFamily } from '@/theme/primerka';
 type Props = {
   visible: boolean;
   onClose: () => void;
+  /** Вернуться в профиль — приглашение открывается из него. */
+  onBack?: () => void;
 };
 
 /**
  * Приглашение друга: код, ссылка, что получает друг и что получаешь ты.
  * Стекло и скелет — как у остальных шитов экрана.
  */
-export function InviteSheet({ visible, onClose }: Props) {
+export function InviteSheet({ visible, onClose, onBack }: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
@@ -86,7 +88,18 @@ export function InviteSheet({ visible, onClose }: Props) {
   const body = (
     <View style={styles.body}>
       <View style={styles.header}>
-        <Text style={styles.title}>Пригласить друга</Text>
+        {onBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Назад в профиль"
+            onPress={onBack}
+            style={styles.backBtn}>
+            <Ionicons name="chevron-back" size={20} color="#fafafa" />
+            <Text style={styles.backText}>Профиль</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.title}>Пригласить друга</Text>
+        )}
         <Pressable accessibilityRole="button" accessibilityLabel="Закрыть" onPress={onClose} style={styles.closeBtn}>
           <Ionicons name="close" size={20} color="rgba(250,250,250,0.8)" />
         </Pressable>
@@ -212,6 +225,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontFamily: primerkaFontFamily, fontSize: 16, fontWeight: '700', color: '#fafafa' },
   closeBtn: { padding: 6 },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  backText: { fontFamily: primerkaFontFamily, fontSize: 14, color: '#fafafa' },
   scroll: { flex: 1 },
   content: { gap: 12, paddingVertical: 12, alignItems: 'stretch' },
   codeBox: {

@@ -56,6 +56,8 @@ const STATUS_COLOR: Record<string, string> = {
 type Props = {
   visible: boolean;
   onClose: () => void;
+  /** Вернуться в профиль — поддержка открывается из него. */
+  onBack?: () => void;
   /** Сколько обращений с непрочитанным ответом — экран покажет точку в профиле. */
   onUnreadChange?: (count: number) => void;
 };
@@ -64,7 +66,7 @@ type Props = {
  * Поддержка: список своих обращений, новое обращение и переписка.
  * Стекло и скелет — как у шитов баланса и профиля: один слой над кадром.
  */
-export function SupportSheet({ visible, onClose, onUnreadChange }: Props) {
+export function SupportSheet({ visible, onClose, onBack, onUnreadChange }: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
@@ -132,11 +134,15 @@ export function SupportSheet({ visible, onClose, onUnreadChange }: Props) {
         setComposing(false);
         return true;
       }
+      if (onBack) {
+        onBack();
+        return true;
+      }
       onClose();
       return true;
     });
     return () => sub.remove();
-  }, [visible, onClose, thread, composing]);
+  }, [visible, onClose, onBack, thread, composing]);
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: (1 - progress.value) * 360 }],
@@ -182,6 +188,15 @@ export function SupportSheet({ visible, onClose, onUnreadChange }: Props) {
           style={styles.backBtn}>
           <Ionicons name="chevron-back" size={20} color="#fafafa" />
           <Text style={styles.backText}>Назад</Text>
+        </Pressable>
+      ) : onBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Назад в профиль"
+          onPress={onBack}
+          style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={20} color="#fafafa" />
+          <Text style={styles.backText}>Профиль</Text>
         </Pressable>
       ) : (
         <Text style={styles.title}>Поддержка</Text>

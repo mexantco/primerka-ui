@@ -121,6 +121,19 @@ export async function topupInit(packageRub: number): Promise<TopupInit> {
   return parseJson<TopupInit>(r);
 }
 
+/** Тестовое пополнение без банка: только там, где стенд это разрешает. */
+export async function mockTopup(amountRub: number): Promise<TopupStatus> {
+  const r = await fetch(
+    apiUrl('/api/payments/mock-topup'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount_rub: amountRub }),
+    }),
+  );
+  return parseJson<TopupStatus>(r);
+}
+
 export async function getTopup(topupId: string): Promise<TopupStatus> {
   const r = await fetch(apiUrl(`/api/payments/topup/${encodeURIComponent(topupId)}`), authInit());
   return parseJson<TopupStatus>(r);
