@@ -126,6 +126,32 @@ export async function getTopup(topupId: string): Promise<TopupStatus> {
   return parseJson<TopupStatus>(r);
 }
 
+/** Загрузить картинку ручного товара: раз в жизни товара, дальше живёт ссылка. */
+export async function uploadProductImage(dataUri: string): Promise<{ url: string; bytes: number }> {
+  const r = await fetch(
+    apiUrl('/api/products/image'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data_uri: dataUri }),
+    }),
+  );
+  return parseJson<{ url: string; bytes: number }>(r);
+}
+
+/** Сменить выбранный кадр на сервере, не отправляя сами картинки. */
+export async function setProductSelectedIndex(uid: string, index: number): Promise<void> {
+  const r = await fetch(
+    apiUrl(`/api/products/${encodeURIComponent(uid)}/selected`),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ index }),
+    }),
+  );
+  await parseJson<{ ok: boolean }>(r);
+}
+
 export async function listSupport(): Promise<SupportList> {
   const r = await fetch(apiUrl('/api/support'), authInit());
   return parseJson<SupportList>(r);

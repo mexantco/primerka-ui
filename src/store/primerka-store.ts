@@ -14,6 +14,7 @@ import {
   pushProducts,
   deleteProductOnServer,
   setActivePersonOnServer,
+  setProductSelectedIndex,
   lookCacheImageUrl,
   resolveMediaUrl,
   personImageUrl,
@@ -23,6 +24,7 @@ import {
   resolveProductId,
   runTryon,
   uploadPerson,
+  uploadProductImage,
   type UploadPart,
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
@@ -245,6 +247,12 @@ type PrimerkaActions = {
 
 /** Товар уходит на сервер сразу после изменения; офлайн — молча остаётся локально. */
 async function syncProductToServer(product: Product): Promise<void> {
+  if ((product.images || []).some(isLocalImageUri)) {
+    // Ссылка вида content:// на другом устройстве не откроется — такой товар
+    // сначала должен перезалить фото, иначе сервер сохранит мусор.
+    dbg('product:sync-skipped-local-photo', { uid: product.uid });
+    return;
+  }
   try {
     await pushProducts([product]);
     dbg('product:synced', { uid: product.uid });
@@ -889,8 +897,21 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       return;
     }
     const storedUri = await toDurableDataUri(uri);
-    if (storedUri === uri && isLocalImageUri(uri)) {
-      showToast('Не удалось закодировать фото — после перезагрузки приложения оно может не отобразиться.');
+    let imageUrl = storedUri;
+    if (isLocalImageUri(storedUri)) {
+      // Кодирование не удалось: файл пикера может исчезнуть, на сервер такое не шлём
+      // (пропуск синка проверяет картинки сам).
+      showToast('Фото не закодировалось — перезагрузите кадр, иначе оно не сохранится.');
+    } else if (storedUri.startsWith('data:')) {
+      try {
+        // Один раз отдаём base64, дальше товар живёт со ссылкой: база, телефон и
+        // запросы на генерацию не таскают по сто килобайт на каждое изменение.
+        const uploaded = await uploadProductImage(storedUri);
+        imageUrl = uploaded.url;
+      } catch (e) {
+        dbg('product:image-upload-failed', { error: String(e) });
+        // Сервер недоступен — оставляем data-URI в памяти, синк вытянет позже.
+      }
     }
     const link = linkUrl?.trim() || '';
     const id = `m_${Date.now().toString(36)}`;
@@ -911,8 +932,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         garment_label: 'garment',
         garment_slot: 'other',
       },
-      images: [storedUri],
-      selectedUrl: storedUri,
+      images: [imageUrl],
+      selectedUrl: imageUrl,
       pickInfo: 'Фото загружено вручную.',
       addedAt: Date.now(),
     };
@@ -951,8 +972,14 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       ),
     });
     get().persistProducts();
-    const changed = get().products.find((p) => p.uid === uid);
-    if (changed) void syncProductToServer(changed);
+    // На сервер уходит только индекс кадра: картинки уже лежат там, а слать
+    // весь товар с base64 ради смены одного поля — лишние сотни килобайт.
+    const index = (current.images || []).indexOf(url);
+    if (index >= 0 && !(current.images || []).some(isLocalImageUri)) {
+      setProductSelectedIndex(uid, index).catch((e) =>
+        dbg('product:selected-sync-failed', { uid, error: String(e) }),
+      );
+    }
     get().syncStageFromSelection();
   },
 
