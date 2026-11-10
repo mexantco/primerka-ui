@@ -14,6 +14,7 @@ import {
   pushProducts,
   cacheProductImage,
   deleteProductOnServer,
+  getBalance,
   setActivePersonOnServer,
   setProductSelectedIndex,
   lookCacheImageUrl,
@@ -194,6 +195,8 @@ type PrimerkaState = {
   tryonBusy: boolean;
   /** Остаток кредитов на сервере; null — ещё не запрашивали. */
   credits: number | null;
+  /** Цена лука в кредитах по числу вещей (основная модель) — для подсказки перед генерацией. */
+  prices: Record<string, number> | null;
   /** 402 от генерации: экран сам поднимет шит пополнения. */
   needTopup: boolean;
 };
@@ -302,6 +305,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   routeraiOk: true,
   tryonBusy: false,
   credits: null,
+  prices: null,
   needTopup: false,
 
   getProduct: (uid) => get().products.find((p) => p.uid === uid),
@@ -342,6 +346,13 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     try {
       // Токен картинок нужен раньше первого кадра: без него /api/person/... даёт 403.
       await fetchMediaToken();
+      // Цена и остаток: нужны, чтобы показать «спишется N кредитов» до нажатия.
+      try {
+        const balance = await getBalance();
+        set({ credits: balance.credits, prices: balance.price_sheet ?? null });
+      } catch {
+        /* без баланса экран всё равно открываем */
+      }
       const health = await fetchHealth();
       const routeraiOk = !!health.routerai;
       set({

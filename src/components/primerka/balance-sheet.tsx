@@ -25,7 +25,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { getBalance, getBalanceHistory, getTopup, mockTopup, topupInit } from '@/lib/api';
 import { showToast } from '@/components/primerka/toast';
 import { describeError } from '@/lib/errors';
-import type { BalanceOp, BalancePackage } from '@/lib/types';
+import type { BalanceOp, BalancePackage, ModelPrices } from '@/lib/types';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaFontFamily } from '@/theme/primerka';
 
@@ -62,6 +62,7 @@ export function BalanceSheet({ visible, onClose, onBack }: Props) {
   const [credits, setCredits] = useState<number | null>(cachedCredits);
   const [packages, setPackages] = useState<BalancePackage[]>([]);
   const [priceSheet, setPriceSheet] = useState<Record<string, number>>({});
+  const [modelPrices, setModelPrices] = useState<ModelPrices[]>([]);
   const [ops, setOps] = useState<BalanceOp[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export function BalanceSheet({ visible, onClose, onBack }: Props) {
       setAvailable(!!balance.topup_available);
       setMockAllowed(!!balance.mock_topup);
       if (balance.price_sheet) setPriceSheet(balance.price_sheet);
+      setModelPrices(balance.model_prices ?? []);
       setOps(history.items);
       usePrimerkaStore.setState({ credits: balance.credits });
     } catch (e) {
@@ -190,7 +192,22 @@ export function BalanceSheet({ visible, onClose, onBack }: Props) {
     }
   };
 
+  // Цена различается по моделям: на дорогой резервной модели лук стоит дороже,
+  // поэтому обещаем диапазон примерок, а не одно число.
   const lookPrice = priceSheet['2'] ?? priceSheet['3'] ?? null;
+  const pricesForTwo = modelPrices
+    .map((m) => m.prices['2'])
+    .filter((v): v is number => typeof v === 'number' && v > 0);
+  const reservePrice = pricesForTwo.length ? Math.max(...pricesForTwo) : null;
+  const minPrice = pricesForTwo.length ? Math.min(...pricesForTwo) : null;
+  const lookRange =
+    minPrice && reservePrice && packages.length
+      ? {
+          packCredits: packages[0].credits,
+          looksMin: Math.max(0, Math.floor(packages[0].credits / reservePrice)),
+          looksMax: Math.max(0, Math.floor(packages[0].credits / minPrice)),
+        }
+      : null;
 
   const header = (
     <View style={styles.header}>
@@ -234,7 +251,14 @@ export function BalanceSheet({ visible, onClose, onBack }: Props) {
         <Text style={styles.creditsLabel}>{loading ? 'обновляем…' : 'кредитов'}</Text>
         {lookPrice ? (
           <Text style={styles.hint}>
-            Лук из двух вещей — {lookPrice} кредитов, из четырёх — {priceSheet['4']}
+            Лук из двух вещей — {lookPrice} кредитов{reservePrice ? `, на резервной модели ${reservePrice}` : ''}
+          </Text>
+        ) : null}
+        {lookRange ? (
+          <Text style={styles.hint}>
+            {lookRange.looksMin === lookRange.looksMax
+              ? `В пакете ${lookRange.packCredits} кредитов — ${lookRange.looksMin} примерок`
+              : `В пакете ${lookRange.packCredits} кредитов — от ${lookRange.looksMin} до ${lookRange.looksMax} примерок в зависимости от модели`}
           </Text>
         ) : null}
       </View>
@@ -244,7 +268,12 @@ export function BalanceSheet({ visible, onClose, onBack }: Props) {
           <Text style={styles.empty}>Операций пока нет</Text>
         ) : (
           ops.map((op, i) => {
-            const label = KIND_LABEL[op.kind] ?? op.kind;
+            const items = Number(op.detail?.items ?? 0);
+            const modelTail = String(op.detail?.model ?? '').split('/').pop();
+            const label =
+              op.kind === 'spend'
+                ? `${KIND_LABEL.spend}${items ? ` · ${items} вещи` : ''}${modelTail ? ` · ${modelTail}` : ''}`
+                : KIND_LABEL[op.kind] ?? op.kind;
             const when = op.created_at ? new Date(op.created_at) : null;
             const day = when ? when.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) : '';
             const sign = op.credits > 0 ? '+' : '';

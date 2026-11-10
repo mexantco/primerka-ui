@@ -549,6 +549,8 @@ export function PrimerkaScreen({
               }}
               onToggleTitle={() => active && openProduct(active.uid, { toggle: true })}
               onSelectImage={(url) => active && selectProductImage(active.uid, url)}
+              prices={store.prices}
+              credits={store.credits}
             />
             </View>
           </Reanimated.View>
@@ -765,6 +767,8 @@ export function PrimerkaScreen({
                 setGalleryEmbed(null);
               }}
               onSelectImage={(url) => active && selectProductImage(active.uid, url)}
+              prices={store.prices}
+              credits={store.credits}
             />
           ) : null
         }
@@ -1465,6 +1469,8 @@ function ProductSheetFields({
   onDelete,
   onToggleTitle,
   onSelectImage,
+  prices,
+  credits,
 }: {
   compact: boolean;
   addMode: boolean;
@@ -1493,7 +1499,21 @@ function ProductSheetFields({
   onDelete: () => void;
   onToggleTitle: () => void;
   onSelectImage: (url: string) => void;
+  prices: Record<string, number> | null;
+  credits: number | null;
 }) {
+  // Сколько списывается за текущий набор: цена приходит с сервера по числу вещей,
+  // а остаток — из стора, чтобы человек видел последствия до нажатия.
+  const itemsCount = lookSelected.length;
+  const priceForItems = itemsCount ? Number(prices?.[String(itemsCount)] ?? 0) : 0;
+  const lookCost =
+    priceForItems > 0
+      ? {
+          credits: priceForItems,
+          left: typeof credits === 'number' ? Math.max(0, credits - priceForItems) : null,
+        }
+      : null;
+
   // Ссылка на страницу товара: у карточек WB она есть всегда, у ручных — если её ввели.
   const productUrl = (active?.card?.url || '').trim();
   const openableUrl = /^https?:\/\//i.test(productUrl) ? productUrl : null;
@@ -1574,6 +1594,12 @@ function ProductSheetFields({
               <Ionicons name="open-outline" size={14} color={primerkaColors.accent} />
               <Text style={styles.siteLinkText}>Открыть товар на сайте</Text>
             </Pressable>
+          ) : null}
+          {lookCost ? (
+            <Text style={styles.meta}>
+              Спишется {lookCost.credits} кредитов
+              {lookCost.left !== null ? ` · останется ${lookCost.left}` : ''}
+            </Text>
           ) : null}
           <View style={styles.btnRow}>
             <Btn fill label="Примерить сразу" disabled={tryonBusy} onPress={onTryOn} />

@@ -72,8 +72,18 @@ export type Balance = {
   topup_available?: boolean;
   /** Стенд разрешает тестовое пополнение без банка. */
   mock_topup?: boolean;
-  /** цена каждого лука в кредитах: 1..N вещей */
+  /** цена каждого лука в кредитах: 1..N вещей (основная модель) */
   price_sheet?: Record<string, number>;
+  /** та же цена, но по моделям: дорогая модель списывает больше */
+  model_prices?: ModelPrices[];
+};
+
+export type ModelPrices = {
+  model_key: string;
+  label: string;
+  is_default: boolean;
+  /** цена лука в кредитах по числу вещей: {"1": 5, "2": 6, ...} */
+  prices: Record<string, number>;
 };
 
 export type BalanceOpKind = 'topup' | 'referral_bonus' | 'spend' | 'refund' | 'welcome' | 'manual';
