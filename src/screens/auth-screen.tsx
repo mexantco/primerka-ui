@@ -48,20 +48,25 @@ const FIELD_HEIGHT = 52;
 /** Зазор между телами равен высоте инпута — так просили. */
 const BODY_GAP = FIELD_HEIGHT;
 /**
- * Слияние соседних тел: радиус smooth-min, в dp.
+ * Круглый узел в середине зазора — это и есть перешеек.
  *
- * Перемычка появляется, когда поверхности подходят на `k / 4` к середине между
- * ними, то есть при зазоре `g` нужно `k > 2g`. Здесь `g = 52`, значит порог ровно
- * 104. Фланец уходит примерно на `k / 4` вглубь тела, поэтому 110 кладёт его на
- * 27,5 dp — это и есть середина блока высотой 52.
- *
- * Побочный эффект неизбежен при таком зазоре: радиус, которым только-только
- * достаётся до середины зазора, больше половины высоты блока, поэтому бока у
- * стыка вспучивает на ~10 dp, а сам зазор заливается стеклом почти на всю ширину
- * (шея получается уже блока всего на ~2 dp). То есть это мягкая шея на всю длину
- * зазора, а не узкая перемычка. Узкая возможна только при меньшем зазоре.
+ * Без него шеи не будет ни при каких настройках, и причина геометрическая: поле
+ * расстояний широкой плашки в середине зазора одинаково по всей ширине. Поэтому
+ * при `k > 2g` зазор заливается стеклом разом на всю ширину (талия выходит уже
+ * блока на пару dp, то есть не видна), а при `k <= 2g` тела не соединяются вовсе.
+ * Узкую талию задаёт только узкое тело — его ширина и есть ширина перешейка.
  */
-const MERGE_SPACING = 110;
+const CONNECTOR_SIZE = 28;
+/**
+ * Радиус слияния узла с блоками. От края узла до края блока 12 dp, значит порог
+ * `k > 24`. При 48 шея выходит около 45 dp при блоке 350 dp — талия видна.
+ * Больше k — шея толще и мягче (64 даёт уже 74 dp), меньше — тоньше и резче.
+ *
+ * Оговорка: длинным фланец быть не может одновременно с узкой шеей. Чтобы фланец
+ * дошёл до середины блока, нужно `k / 4 = 26`, то есть `k = 104`, а тогда шея
+ * распухает примерно до половины ширины блока. Выбираем узкую шею.
+ */
+const MERGE_SPACING = 48;
 const FIELD_RADIUS = 18;
 const MESSENGERS_RADIUS = 20;
 
@@ -69,7 +74,8 @@ type BodyProps = {
   glass: boolean;
   radius: number;
   style?: StyleProp<ViewStyle>;
-  children: ReactNode;
+  /** У узла-перешейка содержимого нет: он задаёт только силуэт. */
+  children?: ReactNode;
 };
 
 /** Одно стеклянное тело стека; без стекла — светлая плашка, текст тот же. */
@@ -136,7 +142,11 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 
   const { tier, supportsNativeGlass, supportsRefraction } = getGlassCapabilities();
   const glass = tier !== 'none';
-  const canMerge = supportsNativeGlass || supportsRefraction;
+  const merge = glass && (supportsNativeGlass || supportsRefraction);
+
+  // Узел стоит в зазоре, не добавляя высоты: зазор плюс его собственная высота
+  // делятся отрицательными отступами, по 12 dp сверху и снизу.
+  const connector = <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.connector} />;
 
   const bodies = (
     <>
@@ -153,6 +163,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           editable={!busy}
         />
       </GlassBody>
+      {merge ? connector : null}
       <GlassBody glass={glass} radius={FIELD_RADIUS} style={styles.field}>
         <TextInput
           value={inviteCode}
@@ -166,6 +177,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           editable={!busy}
         />
       </GlassBody>
+      {merge && normalized ? connector : null}
       {normalized ? (
         <GlassBody glass={glass} radius={MESSENGERS_RADIUS} style={styles.messengers}>
           <Text style={styles.hint}>Подтвердить номер</Text>
@@ -213,7 +225,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           <Text style={styles.subtitle}>
             Введите номер телефона. Подтверждение — через Telegram или MAX.
           </Text>
-          {glass && canMerge ? (
+          {merge ? (
             <LiquidGlassContainer spacing={MERGE_SPACING} style={styles.stack}>
               {bodies}
             </LiquidGlassContainer>
@@ -233,6 +245,14 @@ const styles = StyleSheet.create({
   // Зазор задаёт не только ритм, но и длину перешейка между телами.
   stack: { marginTop: 18, gap: BODY_GAP },
   field: { height: FIELD_HEIGHT, justifyContent: 'center', paddingHorizontal: 14 },
+  // Высоту стека узел не меняет: зазор BODY_GAP плюс его собственная высота
+  // делятся отрицательными отступами пополам, остаётся по 12 dp сверху и снизу.
+  connector: {
+    width: CONNECTOR_SIZE,
+    height: CONNECTOR_SIZE,
+    alignSelf: 'center',
+    marginVertical: -(BODY_GAP + CONNECTOR_SIZE) / 2,
+  },
   bodyFallback: {
     backgroundColor: 'rgba(255,255,255,0.72)',
     borderWidth: StyleSheet.hairlineWidth,
