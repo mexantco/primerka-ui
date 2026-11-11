@@ -1,2 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- Android 11+ не показывает чужие пакеты, пока их не объявишь. Без этого привязка
+       к сервису Play молча отвечает SERVICE_UNAVAILABLE (своих queries у библиотеки
+       com.android.installreferrer нет), а «RuStore не установлен» приходит даже когда
+       он установлен. Разрешения это не выдаёт — только видимость пакета. -->
+  <queries>
+    <package android:name="com.android.vending" />
+    <package android:name="ru.vk.store" />
+  </queries>
+
 </manifest>

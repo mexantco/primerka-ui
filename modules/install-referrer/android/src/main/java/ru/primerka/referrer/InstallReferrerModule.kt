@@ -30,11 +30,13 @@ class InstallReferrerModule : Module() {
         return@AsyncFunction
       }
 
-      // Сначала RuStore: если приложение поставлено оттуда, Play-сервис про эту
-      // установку ничего не знает и вернёт пусто.
-      RuStoreReferrer.fetch(context) { store, value ->
-        if (store != null) {
-          answer(store, value)
+      // Сначала RuStore: если приложение поставлено оттуда, сервис Play про эту
+      // установку ничего не знает и вернёт пусто. Но частый и обратный случай —
+      // RuStore на телефоне есть, а ставили из Play, — поэтому смотрим на значение,
+      // а не на то, что RuStore вообще ответил.
+      RuStoreReferrer.fetch(context) { rustoreValue ->
+        if (!rustoreValue.isNullOrBlank()) {
+          answer("rustore", rustoreValue)
         } else {
           GooglePlayReferrer.fetch(context) { googleValue ->
             answer("google", googleValue)

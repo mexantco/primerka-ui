@@ -1,76 +1,36 @@
 package ru.primerka.referrer
 
 import android.content.Context
+import ru.rustore.sdk.install.referrer.InstallReferrerClient
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * RuStore Install Referrer: параметр ссылки `referrerId`.
+ * RuStore Install Referrer: значение параметра `referrerId` (или `referrer`) из ссылки.
  *
- * Значение читаем через рефлексию: разные версии SDK называют поле по-разному
- * (`referrerId`, `installReferrer`, `referrer`), а привязываться к точному имени
- * свойства в чужой библиотеке — значит ломаться на каждом её обновлении.
+ * Вызываем `getInstallReferrerV2()` — это рекомендованный способ в актуальном SDK: он же
+ * отдаёт признак источника и переживает повторные чтения (в RuStore 11 значение живёт 90 дней).
+ * Если перехода по ссылке не было или срок истёк, результат приходит `null`.
  *
- * Если RuStore на устройстве нет, возвращаем null и передаём ход Google Play.
+ * Ошибки приходят в `addOnFailureListener` — в том числе «RuStore не установлен». Отдельно
+ * их разбирать не нужно: любая из них для нас значит «значения нет», и ход переходит
+ * Google Play.
  */
 object RuStoreReferrer {
-  private const val RUSTORE_PACKAGE = "ru.vk.store"
-
-  fun fetch(context: Context, done: (String?, String?) -> Unit) {
+  fun fetch(context: Context, done: (String?) -> Unit) {
     val answered = AtomicBoolean(false)
-    fun finish(store: String?, value: String?) {
-      if (answered.compareAndSet(false, true)) done(store, value)
-    }
-
-    if (!isInstalled(context, RUSTORE_PACKAGE)) {
-      finish(null, null)
-      return
+    fun finish(value: String?) {
+      if (answered.compareAndSet(false, true)) done(value)
     }
 
     try {
-      val client = ru.rustore.sdk.installreferrer.InstallReferrerClient(context)
-      client.getInstallReferrer().addOnCompleteListener { task ->
-        val value = try {
-          val result = task.result
-          readStringProperty(result, "referrerId")
-            ?: readStringProperty(result, "installReferrer")
-            ?: readStringProperty(result, "referrer")
-        } catch (e: Throwable) {
-          null
+      InstallReferrerClient(context)
+        .getInstallReferrerV2()
+        .addOnSuccessListener { result ->
+          finish(result?.installReferrer?.takeIf { it.isNotBlank() })
         }
-        finish("rustore", value)
-      }
+        .addOnFailureListener { finish(null) }
     } catch (e: Throwable) {
-      finish(null, null)
+      finish(null)
     }
-  }
-
-  private fun isInstalled(context: Context, packageName: String): Boolean =
-    try {
-      context.packageManager.getPackageInfo(packageName, 0)
-      true
-    } catch (e: Throwable) {
-      false
-    }
-
-  /** Достать строку из объекта: сначала геттер, потом поле. */
-  private fun readStringProperty(target: Any?, name: String): String? {
-    if (target == null) return null
-    val cls = target.javaClass
-    val getter = "get" + name.replaceFirstChar { it.uppercase() }
-    try {
-      cls.methods.firstOrNull { it.name.equals(getter, true) && it.parameterCount == 0 }
-        ?.invoke(target)
-        ?.let { return it as? String }
-    } catch (e: Throwable) {
-      // пробуем поле ниже
-    }
-    try {
-      cls.fields.firstOrNull { it.name.equals(name, true) }
-        ?.get(target)
-        ?.let { return it as? String }
-    } catch (e: Throwable) {
-      // значения нет
-    }
-    return null
   }
 }
