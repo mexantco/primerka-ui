@@ -15,6 +15,13 @@ import {
   LiquidGlassContainer,
   LiquidGlassView,
 } from 'react-native-liquid-glassmorphism';
+import Reanimated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppBackground } from '@/components/primerka/app-background';
@@ -69,6 +76,18 @@ const MERGE_SPACING = 48;
 const FIELD_RADIUS = 18;
 const MESSENGERS_RADIUS = 20;
 
+/**
+ * Высоту блока мессенджеров задаём числом, а не содержимым: она участвует в
+ * анимации появления, и «плавающая» высота ломала бы её. Собрана из своих частей,
+ * так что при правке плитки или отступов константа видна рядом.
+ */
+const TILE_HEIGHT = 84;
+const MESSENGERS_PADDING = 14;
+const MESSENGERS_INNER_GAP = 10;
+const HINT_LINE_HEIGHT = 18;
+const MESSENGERS_HEIGHT =
+  MESSENGERS_PADDING * 2 + HINT_LINE_HEIGHT + MESSENGERS_INNER_GAP + TILE_HEIGHT;
+
 type BodyProps = {
   glass: boolean;
   radius: number;
@@ -121,6 +140,36 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
   const [busy, setBusy] = useState<AuthChannel | null>(null);
   const normalized = normalizeRuPhone(phone);
 
+  /**
+   * Появление блока мессенджеров: он выезжает из поля кода и останавливается с
+   * перешейком. Анимируем не только отступ, но и высоту — тогда раскладка растёт
+   * плавно вместе с телом, и заголовок с полями не дёргаются на появлении блока.
+   *
+   * В начале `marginTop` равен -BODY_GAP: тело прижато к нижней кромке поля и
+   * высота нулевая, поэтому в раскладке оно занимает ровно ноль и подмены нет.
+   * Дальше высота растёт (тело разворачивается вниз), а отступ уходит в ноль —
+   * тело отходит от поля, и на этом зазоре вытягивается шея.
+   */
+  const emerge = useSharedValue(0);
+  const [messengersShown, setMessengersShown] = useState(false);
+
+  // Появление блока вычисляем прямо на рендере: React допускает подстройку
+  // состояния из производного значения, и это не попадает под запрет на setState
+  // в эффекте. Обратное — размонтирование — остаётся в конце анимации.
+  if (normalized && !messengersShown) {
+    setMessengersShown(true);
+  }
+
+  useEffect(() => {
+    if (normalized) {
+      emerge.value = withTiming(1, { duration: 620, easing: Easing.out(Easing.cubic) });
+      return;
+    }
+    emerge.value = withTiming(0, { duration: 360, easing: Easing.in(Easing.cubic) }, (done) => {
+      if (done) runOnJS(setMessengersShown)(false);
+    });
+  }, [normalized, emerge]);
+
   const signIn = async (channel: AuthChannel) => {
     if (!normalized || busy) return;
     setBusy(channel);
@@ -139,13 +188,21 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     }
   };
 
+
   const { tier, supportsNativeGlass, supportsRefraction } = getGlassCapabilities();
   const glass = tier !== 'none';
   const merge = glass && (supportsNativeGlass || supportsRefraction);
 
   // Узел стоит в зазоре, не добавляя высоты: зазор плюс его собственная высота
-  // делятся отрицательными отступами, по 12 dp сверху и снизу.
+  // делятся отрицательными отступами пополам.
   const connector = <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.connector} />;
+
+  const messengersStyle = useAnimatedStyle(() => ({
+    // Без слияния отходить от поля некуда: тело просто раскрывается на месте.
+    marginTop: (merge ? -BODY_GAP : 0) * (1 - emerge.value),
+    height: MESSENGERS_HEIGHT * emerge.value,
+    opacity: emerge.value,
+  }));
 
   const bodies = (
     <>
@@ -176,41 +233,43 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           editable={!busy}
         />
       </GlassBody>
-      {merge && normalized ? connector : null}
-      {normalized ? (
-        <GlassBody glass={glass} radius={MESSENGERS_RADIUS} style={styles.messengers}>
-          <Text style={styles.hint}>Подтвердить номер</Text>
-          <View style={styles.row}>
-            <Pressable
-              style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
-              disabled={!!busy}
-              onPress={() => signIn('telegram')}
-              accessibilityRole="button"
-              accessibilityLabel="Войти через Telegram">
-              {busy === 'telegram' ? (
-                <ActivityIndicator color="#2AABEE" />
-              ) : (
-                <Ionicons name="paper-plane" size={28} color="#2AABEE" />
-              )}
-              <Text style={styles.messengerLabel}>Telegram</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
-              disabled={!!busy}
-              onPress={() => signIn('max')}
-              accessibilityRole="button"
-              accessibilityLabel="Войти через MAX">
-              {busy === 'max' ? (
-                <ActivityIndicator color={primerkaColors.text} />
-              ) : (
-                <View style={styles.maxMark}>
-                  <Text style={styles.maxMarkText}>M</Text>
-                </View>
-              )}
-              <Text style={styles.messengerLabel}>MAX</Text>
-            </Pressable>
-          </View>
-        </GlassBody>
+      {merge && messengersShown ? connector : null}
+      {messengersShown ? (
+        <Reanimated.View style={messengersStyle}>
+          <GlassBody glass={glass} radius={MESSENGERS_RADIUS} style={styles.messengers}>
+            <Text style={styles.hint}>Подтвердить номер</Text>
+            <View style={styles.row}>
+              <Pressable
+                style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
+                disabled={!!busy}
+                onPress={() => signIn('telegram')}
+                accessibilityRole="button"
+                accessibilityLabel="Войти через Telegram">
+                {busy === 'telegram' ? (
+                  <ActivityIndicator color="#2AABEE" />
+                ) : (
+                  <Ionicons name="paper-plane" size={28} color="#2AABEE" />
+                )}
+                <Text style={styles.messengerLabel}>Telegram</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
+                disabled={!!busy}
+                onPress={() => signIn('max')}
+                accessibilityRole="button"
+                accessibilityLabel="Войти через MAX">
+                {busy === 'max' ? (
+                  <ActivityIndicator color={primerkaColors.text} />
+                ) : (
+                  <View style={styles.maxMark}>
+                    <Text style={styles.maxMarkText}>M</Text>
+                  </View>
+                )}
+                <Text style={styles.messengerLabel}>MAX</Text>
+              </Pressable>
+            </View>
+          </GlassBody>
+        </Reanimated.View>
       ) : null}
     </>
   );
@@ -266,12 +325,19 @@ const styles = StyleSheet.create({
     ...font,
   },
   input: { fontSize: 20, color: primerkaColors.text, padding: 0, ...font },
-  messengers: { padding: 14, gap: 10 },
+  // Высоту задаёт анимация появления, `overflow: hidden` прячет содержимое,
+  // пока тело разворачивается.
+  messengers: {
+    height: MESSENGERS_HEIGHT,
+    padding: MESSENGERS_PADDING,
+    gap: MESSENGERS_INNER_GAP,
+    overflow: 'hidden',
+  },
   hint: { fontSize: 14, color: primerkaColors.textMuted, ...font },
   row: { flexDirection: 'row', gap: 10 },
   messenger: {
     flex: 1,
-    minHeight: 84,
+    height: TILE_HEIGHT,
     borderRadius: 14,
     backgroundColor: 'rgba(255,255,255,0.5)',
     borderWidth: StyleSheet.hairlineWidth,
