@@ -8,7 +8,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { getGlassCapabilities, LiquidGlassView } from 'react-native-liquid-glassmorphism';
+import {
+  getGlassCapabilities,
+  LiquidGlassContainer,
+  LiquidGlassView,
+} from 'react-native-liquid-glassmorphism';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppBackground } from '@/components/primerka/app-background';
@@ -25,14 +29,54 @@ const inkMuted = 'rgba(250,250,250,0.72)';
 const placeholderInk = 'rgba(250,250,250,0.55)';
 
 /**
+ * Материал стекла — тот же, что у шитов профиля. Задаём обоим телам: контейнер
+ * берёт материал у первого стеклянного потомка и глушит отрисовку остальным, а
+ * какой из двух окажется первым, лучше не зависеть.
+ */
+const GLASS_MATERIAL = {
+  variant: 'clear',
+  blurRadius: 8,
+  edgeReflectionStrength: 1,
+  interactive: true,
+  tintColor: 'rgba(100,100,100,0.2)',
+  refraction: true,
+  thickness: 0.5,
+  saturation: 1.1,
+  magnification: 1.05,
+  ior: 1.8,
+  rim: false,
+} as const;
+
+/**
+ * Насколько сильно тела слипаются: это радиус слияния для smooth-min, поэтому
+ * больше — шире и мягче шея. Для капли 44 dp рабочее значение 28.
+ */
+const MERGE_SPACING = 28;
+/** Капля нависает над карточкой: отрицательный отступ и создаёт нахлёст. */
+const DROP_OVERLAP = 12;
+const DROP_SIZE = 44;
+
+/**
  * Экран входа на том же стекле, что и шиты профиля: те же параметры подложки
  * (blurRadius 8, тинт 0.2, thickness 0.5, ior 1.8), поэтому панель читается как
  * часть того же слоя над фоном.
  *
+ * Поверх карточки — вторая стеклянная капля, сросшаяся с ней через
+ * `LiquidGlassContainer`: он считает слияние аналитически в шейдере по
+ * прямоугольникам детей. `secondaryShape` + `shapeSmoothing` дали бы тот же
+ * силуэт одной деталью, но упираются в цену: поле расстояний запекается на CPU
+ * прямо в `onDraw` (~361 мс на тело 340×190 dp по замерам самой библиотеки), то
+ * есть экран замирал бы на монтировании. Контейнер стоит одного аплоада
+ * uniform-ов за кадр.
+ *
+ * Поэтому же капля — круг из `borderRadius`, а не кастомный `shape`: контейнер
+ * сливает только скруглённые прямоугольники.
+ *
+ * Где слияния нет (веб, Android ниже 13, iOS ниже 26) — каплю не рисуем вовсе,
+ * иначе она висела бы отдельным кружком; карточка остаётся обычным стеклом.
+ *
  * Важно: экран живёт прямо в разметке, а не в Modal. Стекло захватывает то, что
- * нарисовано под ним в его root; в модалке под ним нет ничего, кроме затемнения,
- * и эффект выходит мутным. Текст здесь светлый — как в шитах, потому что фон под
- * стеклом затемняется тинтом.
+ * нарисовано под ним в его root; в модалке под ним нет ничего, кроме затемнения.
  */
 export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
   const [phone, setPhone] = useState('+7');
@@ -133,32 +177,33 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     </>
   );
 
-  const { tier } = getGlassCapabilities();
+  const { tier, supportsNativeGlass, supportsRefraction } = getGlassCapabilities();
   const glass = tier !== 'none';
+  const canMerge = supportsNativeGlass || supportsRefraction;
+
+  const card = glass ? (
+    <LiquidGlassView {...GLASS_MATERIAL} borderRadius={24} style={styles.card}>
+      {body}
+    </LiquidGlassView>
+  ) : (
+    <View style={[styles.card, styles.cardFallback]}>{body}</View>
+  );
 
   return (
     <View style={styles.root}>
       <AppBackground />
       <SafeAreaView style={styles.safe}>
-        {glass ? (
-          <LiquidGlassView
-            borderRadius={24}
-            variant="clear"
-            blurRadius={8}
-            edgeReflectionStrength={1}
-            interactive
-            tintColor="rgba(100,100,100,0.2)"
-            refraction
-            thickness={0.5}
-            saturation={1.1}
-            magnification={1.05}
-            ior={1.8}
-            rim={false}
-            style={styles.card}>
-            {body}
-          </LiquidGlassView>
+        {glass && canMerge ? (
+          <LiquidGlassContainer spacing={MERGE_SPACING} style={styles.stage}>
+            <LiquidGlassView
+              {...GLASS_MATERIAL}
+              borderRadius={DROP_SIZE / 2}
+              style={styles.drop}
+            />
+            {card}
+          </LiquidGlassContainer>
         ) : (
-          <View style={[styles.card, styles.cardFallback]}>{body}</View>
+          <View style={styles.stage}>{card}</View>
         )}
       </SafeAreaView>
     </View>
@@ -168,10 +213,10 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
+  // Рамку задаёт сцена: и контейнеру, и обычной обёртке нужны одни и те же границы.
+  stage: { alignSelf: 'center', width: '100%', maxWidth: 420 },
   card: {
-    alignSelf: 'center',
     width: '100%',
-    maxWidth: 420,
     borderRadius: 24,
     overflow: 'hidden',
     paddingHorizontal: 18,
@@ -182,6 +227,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(24,24,27,0.78)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.22)',
+  },
+  // Капля нависает над карточкой: отрицательный отступ снизу и даёт нахлёст,
+  // из которого контейнер вытягивает шею.
+  drop: {
+    width: DROP_SIZE,
+    height: DROP_SIZE,
+    borderRadius: DROP_SIZE / 2,
+    alignSelf: 'center',
+    marginBottom: -DROP_OVERLAP,
   },
   title: { fontSize: 24, fontWeight: '600', color: ink, ...font },
   subtitle: { fontSize: 15, lineHeight: 21, color: inkMuted, ...font },
