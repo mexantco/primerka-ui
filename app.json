@@ -80,7 +80,17 @@
           "savePhotosPermission": "Приложению нужно разрешение на запись, чтобы сохранять луки в вашу галерею."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraMavenRepos": [
+              "https://nexus-external.rustore.ru/repository/maven-rustore-exposed"
+            ]
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
