@@ -19,6 +19,7 @@ import {
 import Reanimated, {
   Easing,
   runOnJS,
+  withDelay,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -80,6 +81,21 @@ const CONNECTOR_SIZE = 28;
  * ширины — перетягивали как связку, а не как талию. Взяли 32.
  */
 const MERGE_SPACING = 32;
+/**
+ * С чего тело начинает: диаметр шеи в спокойном состоянии. Шея — это узел
+ * плюс его диффузия по `k / 2`, то есть 28 + 16 = 44. Круг таких же габаритов
+ * выглядит продолжением шеи, а не случайной точкой.
+ */
+const NECK_WIDTH = CONNECTOR_SIZE + MERGE_SPACING / 2;
+/** Фаза отделения тела: от круга внутри формы до готового блока. */
+const BUD_DURATION = 640;
+/**
+ * Содержимое стартует, когда геометрия уже готова: тело набирает полную высоту
+ * только в конце, и до тех пор плитки подсвечивались бы подрезанными.
+ */
+const CONTENT_DELAY = BUD_DURATION;
+const ICON_DELAY_FIRST = 720;
+const ICON_DELAY_STEP = 120;
 
 /**
  * Высота блока мессенджеров задана числом, а не содержимым: она участвует в
@@ -150,16 +166,19 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
   const normalized = normalizeRuPhone(phone);
 
   /**
-   * Появление блока мессенджеров: он выезжает из формы и останавливается с
-   * перешейком. Анимируем не только отступ, но и высоту — тогда раскладка растёт
-   * плавно вместе с телом, и форма с полями не дёргаются на появлении блока.
+   * Отделение блока мессенджеров, три фазы: сначала геометрия (круг внутри
+   * формы выходит наружу и разворачивается в блок), затем по очереди контент.
    *
-   * В начале `marginTop` равен -BODY_GAP: тело прижато к нижней кромке формы и
-   * высота нулевая, поэтому в раскладке оно занимает ровно ноль и подмены нет.
-   * Дальше высота растёт (тело разворачивается вниз), а отступ уходит в ноль —
-   * тело отходит от формы, и на этом зазоре вытягивается шея.
+   * Анимируем ширину, высоту и отступ разом — раскладка растёт вместе с телом,
+   * поэтому центрированная форма и поля не дёргаются. Вклад тела в раскладку
+   * на старте ровно ноль: `30 (зазор) + marginTop + высота = 30 − 74 + 44 = 0`,
+   * и без слияния та же картина — `30 − 30 + 0 = 0`. Монтирование и
+   * размонтирование в начале движения ничего не меняют на экране.
    */
   const emerge = useSharedValue(0);
+  const hintIn = useSharedValue(0);
+  const iconFirst = useSharedValue(0);
+  const iconSecond = useSharedValue(0);
   const [messengersShown, setMessengersShown] = useState(false);
 
   // Появление блока вычисляем прямо на рендере: React допускает подстройку
@@ -171,13 +190,37 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 
   useEffect(() => {
     if (normalized) {
-      emerge.value = withTiming(1, { duration: 620, easing: Easing.out(Easing.cubic) });
+      // Сначала геометрия — от круга диаметром с шею до готового блока.
+      emerge.value = withTiming(1, {
+        duration: BUD_DURATION,
+        easing: Easing.out(Easing.cubic),
+      });
+      // И только после того, как тело развернулось, — содержимое, по очереди.
+      hintIn.value = withDelay(
+        CONTENT_DELAY,
+        withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }),
+      );
+      iconFirst.value = withDelay(
+        ICON_DELAY_FIRST,
+        withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }),
+      );
+      iconSecond.value = withDelay(
+        ICON_DELAY_FIRST + ICON_DELAY_STEP,
+        withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }),
+      );
       return;
     }
-    emerge.value = withTiming(0, { duration: 360, easing: Easing.in(Easing.cubic) }, (done) => {
-      if (done) runOnJS(setMessengersShown)(false);
-    });
-  }, [normalized, emerge]);
+    // Обратно контент гаснет сразу, а тело схлопывается следом.
+    hintIn.value = withTiming(0, { duration: 130 });
+    iconFirst.value = withTiming(0, { duration: 130 });
+    iconSecond.value = withTiming(0, { duration: 130 });
+    emerge.value = withDelay(
+      90,
+      withTiming(0, { duration: 320, easing: Easing.in(Easing.cubic) }, (done) => {
+        if (done) runOnJS(setMessengersShown)(false);
+      }),
+    );
+  }, [emerge, hintIn, iconFirst, iconSecond, normalized]);
 
   // Последняя цифра набрана — номер заполнен: убираем фокус, клавиатура прячется.
   // Зависимость только от normalized, поэтому после этого набор не сбивает
@@ -208,16 +251,37 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
   const glass = tier !== 'none';
   const merge = glass && (supportsNativeGlass || supportsRefraction);
 
-  // Узел стоит в зазоре, не добавляя высоты: зазор плюс его собственная высота
-  // делятся отрицательными отступами пополам.
-  const connector = <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.connector} />;
+  // Узел растёт вместе с телом вокруг центра середины зазора: его вклад в
+  // раскладку ровно BODY_GAP при любом размере, поэтому позиции не плывут.
+  const nodeStyle = useAnimatedStyle(() => {
+    const size = CONNECTOR_SIZE * emerge.value;
+    return { width: size, height: size, marginVertical: -(BODY_GAP + size) / 2 };
+  });
 
-  const messengersStyle = useAnimatedStyle(() => ({
-    // Без слияния отходить от формы некуда: тело просто раскрывается на месте.
-    marginTop: (merge ? -BODY_GAP : 0) * (1 - emerge.value),
-    height: MESSENGERS_HEIGHT * emerge.value,
-    opacity: emerge.value,
-  }));
+  /**
+   * Тело отделения. Со слиянием оно стартует кругом диаметром с шею и лежит
+   * ВНУТРИ формы: силуэт на старте не меняется вовсе, а дальше круг выходит
+   * наружу и разворачивается в блок. Радиус анимировать не надо —
+   * `effectiveCornerPx` зажимает его половиной меньшей стороны, поэтому из
+   * 44×44 с радиусом 24 сам собой получается круг, а к финалу остаётся 24.
+   *
+   * Без слияния внутри формы выезжать нечем: стекло не сольётся и тело ляжет
+   * отдельной плашкой сверху. Там тело растёт из нулевой высоты на своём месте.
+   */
+  const messengersStyle = useAnimatedStyle(() => {
+    const p = emerge.value;
+    const from = merge ? NECK_WIDTH : 0;
+    const marginFrom = merge ? -(BODY_GAP + NECK_WIDTH) : -BODY_GAP;
+    return {
+      width: from + (FORM_WIDTH - from) * p,
+      height: from + (MESSENGERS_HEIGHT - from) * p,
+      marginTop: marginFrom * (1 - p),
+    };
+  });
+
+  const hintStyle = useAnimatedStyle(() => ({ opacity: hintIn.value }));
+  const iconFirstStyle = useAnimatedStyle(() => ({ opacity: iconFirst.value }));
+  const iconSecondStyle = useAnimatedStyle(() => ({ opacity: iconSecond.value }));
 
   const bodies = (
     <>
@@ -247,40 +311,50 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           editable={!busy}
         />
       </GlassBody>
-      {merge ? connector : null}
+      {merge ? (
+        <Reanimated.View style={[styles.nodeWrap, nodeStyle]}>
+          <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.node} />
+        </Reanimated.View>
+      ) : null}
       {messengersShown ? (
-        <Reanimated.View style={messengersStyle}>
+        <Reanimated.View style={[styles.messengersWrap, messengersStyle]}>
           <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.messengers}>
-            <Text style={styles.hint}>Подтвердить номер</Text>
+            <Reanimated.View style={hintStyle}>
+              <Text style={styles.hint}>Подтвердить номер</Text>
+            </Reanimated.View>
             <View style={styles.rowTiles}>
-              <Pressable
-                style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
-                disabled={!!busy}
-                onPress={() => signIn('telegram')}
-                accessibilityRole="button"
-                accessibilityLabel="Войти через Telegram">
-                {busy === 'telegram' ? (
-                  <ActivityIndicator color="#2AABEE" />
-                ) : (
-                  <Ionicons name="paper-plane" size={28} color="#2AABEE" />
-                )}
-                <Text style={styles.messengerLabel}>Telegram</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
-                disabled={!!busy}
-                onPress={() => signIn('max')}
-                accessibilityRole="button"
-                accessibilityLabel="Войти через MAX">
-                {busy === 'max' ? (
-                  <ActivityIndicator color={primerkaColors.text} />
-                ) : (
-                  <View style={styles.maxMark}>
-                    <Text style={styles.maxMarkText}>M</Text>
-                  </View>
-                )}
-                <Text style={styles.messengerLabel}>MAX</Text>
-              </Pressable>
+              <Reanimated.View style={[styles.tileWrap, iconFirstStyle]}>
+                <Pressable
+                  style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
+                  disabled={!!busy}
+                  onPress={() => signIn('telegram')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Войти через Telegram">
+                  {busy === 'telegram' ? (
+                    <ActivityIndicator color="#2AABEE" />
+                  ) : (
+                    <Ionicons name="paper-plane" size={28} color="#2AABEE" />
+                  )}
+                  <Text style={styles.messengerLabel}>Telegram</Text>
+                </Pressable>
+              </Reanimated.View>
+              <Reanimated.View style={[styles.tileWrap, iconSecondStyle]}>
+                <Pressable
+                  style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
+                  disabled={!!busy}
+                  onPress={() => signIn('max')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Войти через MAX">
+                  {busy === 'max' ? (
+                    <ActivityIndicator color={primerkaColors.text} />
+                  ) : (
+                    <View style={styles.maxMark}>
+                      <Text style={styles.maxMarkText}>M</Text>
+                    </View>
+                  )}
+                  <Text style={styles.messengerLabel}>MAX</Text>
+                </Pressable>
+              </Reanimated.View>
             </View>
           </GlassBody>
         </Reanimated.View>
@@ -320,26 +394,24 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: 'rgba(17,17,17,0.12)',
   },
-  // Высоту стека узел не меняет: зазор BODY_GAP плюс его собственная высота
-  // делятся отрицательными отступами пополам, остаётся по 15 dp сверху и снизу.
-  connector: {
-    width: CONNECTOR_SIZE,
-    height: CONNECTOR_SIZE,
-    alignSelf: 'center',
-    marginVertical: -(BODY_GAP + CONNECTOR_SIZE) / 2,
-  },
+  nodeWrap: { alignSelf: 'center' },
+  node: { width: '100%', height: '100%' },
+  messengersWrap: { alignSelf: 'center' },
+  // Размер и отступы приходят с анимации, тело просто заполняет обёртку.
   messengers: {
-    width: FORM_WIDTH,
-    height: MESSENGERS_HEIGHT,
+    width: '100%',
+    height: '100%',
     padding: MESSENGERS_PADDING,
     gap: MESSENGERS_INNER_GAP,
     overflow: 'hidden',
   },
   hint: { fontSize: 14, color: primerkaColors.textMuted, ...font },
   rowTiles: { flexDirection: 'row', gap: 10 },
+  // Обёрткам достались размеры плиток, чтобы содержимое проявлялось целиком.
+  tileWrap: { flex: 1, height: TILE_HEIGHT },
   messenger: {
     flex: 1,
-    height: TILE_HEIGHT,
+    height: '100%',
     borderRadius: 14,
     backgroundColor: 'rgba(255,255,255,0.5)',
     borderWidth: StyleSheet.hairlineWidth,
