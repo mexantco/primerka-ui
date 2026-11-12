@@ -51,35 +51,39 @@ const GLASS_MATERIAL = {
   rim: false,
 } as const;
 
-const FIELD_HEIGHT = 52;
+/**
+ * Ширина обоих тел: близко к длине номера, а не на весь экран. Маска
+ * `+7 XXX XXX-XX-XX` уходит примерно в 157 dp, запас — на ширину шрифта.
+ * Больше — блок выглядит пустым, меньше — номер упирается в край.
+ */
+const FORM_WIDTH = 200;
+const FORM_PADDING = 16;
+const ROW_HEIGHT = 52;
+const GLASS_RADIUS = 24;
 /** Зазор между телами. */
 const BODY_GAP = 30;
 /**
- * Круглый узел в середине зазора — это и есть перешеек.
- *
- * Без него шеи не будет ни при каких настройках, и причина геометрическая: поле
- * расстояний широкой плашки в середине зазора одинаково по всей ширине. Поэтому
- * при `k > 2g` зазор заливается стеклом разом на всю ширину (талия выходит уже
- * блока на пару dp, то есть не видна), а при `k <= 2g` тела не соединяются вовсе.
- * Узкую талию задаёт только узкое тело — его ширина и есть ширина перешейка.
+ * Круглый узел в середине зазора — это и есть перешейк. Без него шеи не будет
+ * ни при каких настройках: поле расстояний широкой плашки в середине зазора
+ * одинаково по всей ширине, поэтому при `k > 2g` зазор заливается разом на всю
+ * ширину, а при `k <= 2g` тела не соединяются. Узкую талию задаёт только узкое
+ * тело — его ширина и есть ширина перешейка.
  */
 const CONNECTOR_SIZE = 28;
 /**
- * Радиус слияния узла с блоками. При зазоре 30 dp от края узла до края блока
- * остаётся 1 dp, поэтому порог — `k > 2`, и узел цепляется за блоки почти сразу.
+ * Радиус слияния узла с блоками. При зазоре 30 от края узла до края блока
+ * остаётся 1 dp, так что порог — `k > 2`.
  *
- * Дальше только выбор толщины шеи при блоке 350 dp: 32 даёт 44 dp, 48 — уже
- * 88 dp, а 64 расплывается до 330 dp, то есть талия пропадает совсем. Если
- * зазор вернуть к 52, те же значения дают 30 / 45 / 74 dp.
+ * Толщина шеи (узел ⌀28): 32 даёт 44 dp, 48 — уже 88 dp, а 64 расплывается до
+ * почти всей ширины. Блок теперь 200 dp, поэтому 48 давало бы шею в 41 %
+ * ширины — перетягивали как связку, а не как талию. Взяли 32.
  */
-const MERGE_SPACING = 48;
-const FIELD_RADIUS = 18;
-const MESSENGERS_RADIUS = 20;
+const MERGE_SPACING = 32;
 
 /**
- * Высоту блока мессенджеров задаём числом, а не содержимым: она участвует в
- * анимации появления, и «плавающая» высота ломала бы её. Собрана из своих частей,
- * так что при правке плитки или отступов константа видна рядом.
+ * Высота блока мессенджеров задана числом, а не содержимым: она участвует в
+ * анимации появления, и «плавающая» высота ломала бы её. Собрана из частей,
+ * чтобы правка плитки или отступа была видна рядом.
  */
 const TILE_HEIGHT = 84;
 const MESSENGERS_PADDING = 14;
@@ -96,7 +100,7 @@ type BodyProps = {
   children?: ReactNode;
 };
 
-/** Одно стеклянное тело стека; без стекла — светлая плашка, текст тот же. */
+/** Одно стеклянное тело столбика; без стекла — светлая плашка, текст тот же. */
 function GlassBody({ glass, radius, style, children }: BodyProps) {
   if (!glass) return <View style={[style, styles.bodyFallback]}>{children}</View>;
   return (
@@ -107,21 +111,24 @@ function GlassBody({ glass, radius, style, children }: BodyProps) {
 }
 
 /**
- * Экран входа: общей карточки нет, стеклянные — сами поля и блок мессенджеров,
- * и они срастаются перешейками в один жидкий столбик.
+ * Экран входа без заголовков: один стеклянный блок с двумя полями, от него
+ * отходит блок мессенджеров, и шея между ними подкреплена анимацией появления.
+ *
+ * Над полями пусто нарочно: плейсхолдер `+7` и так говорит, что ждут номер.
+ * Два поля сведены в одну форму — они одинаковые по природе, и распорка между
+ * ними читается как узор. Одна форма → перешеек → действия: у единственной шеи
+ * есть содержание — блок вырастает из формы, когда номер стал валидным.
  *
  * Слияние считает `LiquidGlassContainer`: он собирает геометрию стеклянных детей
  * и гладко объединяет их прямоугольники в шейдере. `secondaryShape` +
- * `shapeSmoothing` дали бы тот же силуэт одной деталью, но запекают поле
- * расстояний на CPU прямо в `onDraw` (~361 мс по замерам библиотеки), то есть
- * экран замирал бы при появлении. Поэтому и тела — скруглённые прямоугольники:
- * контейнер сливает только их.
+ * `shapeSmoothing` дают тот же силуэт одной деталью, но запекают поле расстояний
+ * на CPU прямо в `onDraw` (~361 мс по замерам библиотеки), и экран замирал бы.
+ * Поэтому и тела — скруглённые прямоугольники: контейнер сливает только их.
  *
- * Текст тёмный: фон приложения светлый, стекло поверх него остаётся светлым,
- * и белые буквы на нём не читаются.
+ * Текст тёмный: фон приложения светлый, стекло поверх него остаётся светлым.
  *
  * Где слияния нет (веб, Android ниже 13, iOS ниже 26) — тела рисуются
- * по отдельности, без перешейков; на совсем старых — светлыми плашками.
+ * по отдельности, без перешейков.
  */
 export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
   const [phone, setPhone] = useState('+7');
@@ -141,14 +148,14 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
   const normalized = normalizeRuPhone(phone);
 
   /**
-   * Появление блока мессенджеров: он выезжает из поля кода и останавливается с
+   * Появление блока мессенджеров: он выезжает из формы и останавливается с
    * перешейком. Анимируем не только отступ, но и высоту — тогда раскладка растёт
-   * плавно вместе с телом, и заголовок с полями не дёргаются на появлении блока.
+   * плавно вместе с телом, и форма с полями не дёргаются на появлении блока.
    *
-   * В начале `marginTop` равен -BODY_GAP: тело прижато к нижней кромке поля и
+   * В начале `marginTop` равен -BODY_GAP: тело прижато к нижней кромке формы и
    * высота нулевая, поэтому в раскладке оно занимает ровно ноль и подмены нет.
    * Дальше высота растёт (тело разворачивается вниз), а отступ уходит в ноль —
-   * тело отходит от поля, и на этом зазоре вытягивается шея.
+   * тело отходит от формы, и на этом зазоре вытягивается шея.
    */
   const emerge = useSharedValue(0);
   const [messengersShown, setMessengersShown] = useState(false);
@@ -188,7 +195,6 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     }
   };
 
-
   const { tier, supportsNativeGlass, supportsRefraction } = getGlassCapabilities();
   const glass = tier !== 'none';
   const merge = glass && (supportsNativeGlass || supportsRefraction);
@@ -198,7 +204,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
   const connector = <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.connector} />;
 
   const messengersStyle = useAnimatedStyle(() => ({
-    // Без слияния отходить от поля некуда: тело просто раскрывается на месте.
+    // Без слияния отходить от формы некуда: тело просто раскрывается на месте.
     marginTop: (merge ? -BODY_GAP : 0) * (1 - emerge.value),
     height: MESSENGERS_HEIGHT * emerge.value,
     opacity: emerge.value,
@@ -206,7 +212,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 
   const bodies = (
     <>
-      <GlassBody glass={glass} radius={FIELD_RADIUS} style={styles.field}>
+      <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
         <TextInput
           value={phone}
           onChangeText={(value) => setPhone(formatRuPhoneInput(value))}
@@ -215,30 +221,28 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           autoComplete="tel"
           placeholder="+7"
           placeholderTextColor={primerkaColors.placeholder}
-          style={styles.input}
+          style={styles.row}
           editable={!busy}
         />
-      </GlassBody>
-      {merge ? connector : null}
-      <GlassBody glass={glass} radius={FIELD_RADIUS} style={styles.field}>
+        <View style={styles.divider} />
         <TextInput
           value={inviteCode}
           onChangeText={(value) => setInviteCode(value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
           autoCapitalize="characters"
           autoCorrect={false}
           maxLength={8}
-          placeholder="Код друга (если есть)"
+          placeholder="Код друга"
           placeholderTextColor={primerkaColors.placeholder}
-          style={styles.input}
+          style={styles.row}
           editable={!busy}
         />
       </GlassBody>
-      {merge && messengersShown ? connector : null}
+      {merge ? connector : null}
       {messengersShown ? (
         <Reanimated.View style={messengersStyle}>
-          <GlassBody glass={glass} radius={MESSENGERS_RADIUS} style={styles.messengers}>
+          <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.messengers}>
             <Text style={styles.hint}>Подтвердить номер</Text>
-            <View style={styles.row}>
+            <View style={styles.rowTiles}>
               <Pressable
                 style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
                 disabled={!!busy}
@@ -278,19 +282,13 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     <View style={styles.root}>
       <AppBackground />
       <SafeAreaView style={styles.safe}>
-        <View style={styles.stage}>
-          <Text style={styles.title}>Вход</Text>
-          <Text style={styles.subtitle}>
-            Введите номер телефона. Подтверждение — через Telegram или MAX.
-          </Text>
-          {merge ? (
-            <LiquidGlassContainer spacing={MERGE_SPACING} style={styles.stack}>
-              {bodies}
-            </LiquidGlassContainer>
-          ) : (
-            <View style={styles.stack}>{bodies}</View>
-          )}
-        </View>
+        {merge ? (
+          <LiquidGlassContainer spacing={MERGE_SPACING} style={styles.stack}>
+            {bodies}
+          </LiquidGlassContainer>
+        ) : (
+          <View style={styles.stack}>{bodies}</View>
+        )}
       </SafeAreaView>
     </View>
   );
@@ -299,42 +297,36 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
-  stage: { alignSelf: 'center', width: '100%', maxWidth: 420 },
-  // Зазор задаёт не только ритм, но и длину перешейка между телами.
-  stack: { marginTop: 18, gap: BODY_GAP },
-  field: { height: FIELD_HEIGHT, justifyContent: 'center', paddingHorizontal: 14 },
+  // Тела фиксированной ширины, поэтому столбик центрируем на уровне себя.
+  stack: { alignSelf: 'center', gap: BODY_GAP },
+  form: { width: FORM_WIDTH, paddingHorizontal: FORM_PADDING },
+  bodyFallback: {
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(17,17,17,0.08)',
+  },
+  row: { height: ROW_HEIGHT, fontSize: 20, color: primerkaColors.text, padding: 0, ...font },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(17,17,17,0.12)',
+  },
   // Высоту стека узел не меняет: зазор BODY_GAP плюс его собственная высота
-  // делятся отрицательными отступами пополам, остаётся по 12 dp сверху и снизу.
+  // делятся отрицательными отступами пополам, остаётся по 15 dp сверху и снизу.
   connector: {
     width: CONNECTOR_SIZE,
     height: CONNECTOR_SIZE,
     alignSelf: 'center',
     marginVertical: -(BODY_GAP + CONNECTOR_SIZE) / 2,
   },
-  bodyFallback: {
-    backgroundColor: 'rgba(255,255,255,0.72)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(17,17,17,0.08)',
-  },
-  title: { fontSize: 30, fontWeight: '700', color: primerkaColors.text, ...font },
-  subtitle: {
-    marginTop: 8,
-    fontSize: 15,
-    lineHeight: 21,
-    color: primerkaColors.textMuted,
-    ...font,
-  },
-  input: { fontSize: 20, color: primerkaColors.text, padding: 0, ...font },
-  // Высоту задаёт анимация появления, `overflow: hidden` прячет содержимое,
-  // пока тело разворачивается.
   messengers: {
+    width: FORM_WIDTH,
     height: MESSENGERS_HEIGHT,
     padding: MESSENGERS_PADDING,
     gap: MESSENGERS_INNER_GAP,
     overflow: 'hidden',
   },
   hint: { fontSize: 14, color: primerkaColors.textMuted, ...font },
-  row: { flexDirection: 'row', gap: 10 },
+  rowTiles: { flexDirection: 'row', gap: 10 },
   messenger: {
     flex: 1,
     height: TILE_HEIGHT,
