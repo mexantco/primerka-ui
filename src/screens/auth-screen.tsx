@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
   type StyleProp,
+  type TextInputInstance,
   type ViewStyle,
 } from 'react-native';
 import {
@@ -133,6 +134,7 @@ function GlassBody({ glass, radius, style, children }: BodyProps) {
 export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
   const [phone, setPhone] = useState('+7');
   const [inviteCode, setInviteCode] = useState('');
+  const phoneRef = useRef<TextInputInstance>(null);
 
   // Код мог приехать из магазина (referrer) или из буфера обмена — подставляем сами.
   useEffect(() => {
@@ -177,6 +179,13 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     });
   }, [normalized, emerge]);
 
+  // Последняя цифра набрана — номер заполнен: убираем фокус, клавиатура прячется.
+  // Зависимость только от normalized, поэтому после этого набор не сбивает
+  // фокус повторно: эффект сработает лишь на смене самой валидности.
+  useEffect(() => {
+    if (normalized) phoneRef.current?.blur();
+  }, [normalized]);
+
   const signIn = async (channel: AuthChannel) => {
     if (!normalized || busy) return;
     setBusy(channel);
@@ -214,6 +223,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     <>
       <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
         <TextInput
+          ref={phoneRef}
           value={phone}
           onChangeText={(value) => setPhone(formatRuPhoneInput(value))}
           keyboardType="phone-pad"

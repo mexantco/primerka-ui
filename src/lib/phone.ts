@@ -1,8 +1,14 @@
 /** Российский номер в виде 7XXXXXXXXXX либо null. */
 export function normalizeRuPhone(raw: string): string | null {
+  // Поле с маской всегда отдаёт строку с `+` — префикс в ней уже лежит среди
+  // цифр. Тогда к десяти цифрам добавлять семёрку нельзя: «7» от маски плюс
+  // девять набранных цифр как раз и дают 10 знаков, из которых склеивался бы
+  // номер 77… — валидный по проверке и неверный по смыслу, причём уже на
+  // предпоследней цифре.
+  const prefixed = raw.includes('+');
   let digits = raw.replace(/\D/g, '');
   if (digits.length === 11 && digits.startsWith('8')) digits = `7${digits.slice(1)}`;
-  else if (digits.length === 10) digits = `7${digits}`;
+  else if (digits.length === 10 && !prefixed) digits = `7${digits}`;
   return /^7\d{10}$/.test(digits) ? digits : null;
 }
 
