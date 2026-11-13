@@ -31,6 +31,7 @@ import { showToast } from '@/components/primerka/toast';
 import { authComplete, authStart, type AuthChannel, type AuthSession } from '@/lib/api';
 import { formatRuPhoneInput, normalizeRuPhone } from '@/lib/phone';
 import { readPendingReferral, writePendingReferral } from '@/lib/storage';
+import { extractReferralCode } from '@/lib/store-referrer';
 import { primerkaColors, primerkaFontFamily } from '@/theme/primerka';
 
 const font = { fontFamily: primerkaFontFamily };
@@ -149,14 +150,22 @@ function GlassBody({ glass, radius, style, children }: BodyProps) {
  */
 export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
   const [phone, setPhone] = useState('+7');
-  const [inviteCode, setInviteCode] = useState('');
+  /** Сырой текст: это может быть и код, и ссылка целиком. */
+  const [inviteText, setInviteText] = useState('');
+  const [showInvite, setShowInvite] = useState(false);
   const phoneRef = useRef<TextInputInstance>(null);
+  const inviteRef = useRef<TextInputInstance>(null);
+  /** Показывать поле с кодом сразу с фокусом — только по тапу на ссылку. */
+  const focusOnOpen = useRef(false);
 
   // Код мог приехать из магазина (referrer) или из буфера обмена — подставляем сами.
   useEffect(() => {
     let alive = true;
     void readPendingReferral().then((code) => {
-      if (alive && code) setInviteCode(code);
+      if (!alive || !code) return;
+      // Код уже пришёл — прячем его за ссылкой нельзя, показываем сразу.
+      setInviteText(code);
+      setShowInvite(true);
     });
     return () => {
       alive = false;
@@ -222,6 +231,15 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
     );
   }, [emerge, hintIn, iconFirst, iconSecond, normalized]);
 
+  // Фокус после тапа на «Есть промокод?»: клавиатуру не поднимаем, если поле
+  // открылось само — код пришёл из магазина или буфера.
+  useEffect(() => {
+    if (showInvite && focusOnOpen.current) {
+      focusOnOpen.current = false;
+      inviteRef.current?.focus();
+    }
+  }, [showInvite]);
+
   // Последняя цифра набрана — номер заполнен: убираем фокус, клавиатура прячется.
   // Зависимость только от normalized, поэтому после этого набор не сбивает
   // фокус повторно: эффект сработает лишь на смене самой валидности.
@@ -231,13 +249,23 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 
   const signIn = async (channel: AuthChannel) => {
     if (!normalized || busy) return;
+    // В поле можно вставить и ссылку: код достаём из неё, а не посылаем текстом.
+    const typed = inviteText.trim();
+    const code = extractReferralCode(typed);
+    if (typed && !code) {
+      showToast('Похоже, это не ссылка и не код приглашения');
+      return;
+    }
     setBusy(channel);
     try {
       const started = await authStart(normalized);
-      const session = await authComplete(started.request_id, channel, inviteCode);
+      const session = await authComplete(started.request_id, channel, code ?? undefined);
       if (session.referral?.applied) {
         showToast(`Код принят: +${session.referral.bonus_credits} кредитов к бесплатным примеркам`);
         void writePendingReferral(null);
+      } else if (typed) {
+        // Человек что-то ввёл, но бонус не применился — иначе это молчаливая потеря.
+        showToast(session.referral?.reason || 'Код не применился');
       }
       onSignedIn(session);
     } catch (error) {
@@ -299,17 +327,34 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
           editable={!busy}
         />
         <View style={styles.divider} />
-        <TextInput
-          value={inviteCode}
-          onChangeText={(value) => setInviteCode(value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={8}
-          placeholder="Код друга"
-          placeholderTextColor={primerkaColors.placeholder}
-          style={styles.row}
-          editable={!busy}
-        />
+        {showInvite ? (
+          <View style={styles.inviteRow}>
+            <TextInput
+              ref={inviteRef}
+              value={inviteText}
+              onChangeText={setInviteText}
+              placeholder="Код или ссылка"
+              placeholderTextColor={primerkaColors.placeholder}
+              style={styles.row}
+              editable={!busy}
+              maxLength={200}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </View>
+        ) : (
+          <Pressable
+            style={({ pressed }) => [styles.inviteLinkRow, pressed && styles.pressed]}
+            disabled={!!busy}
+            onPress={() => {
+              focusOnOpen.current = true;
+              setShowInvite(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Есть промокод?">
+            <Text style={styles.inviteLink}>Есть промокод?</Text>
+          </Pressable>
+        )}
       </GlassBody>
       {merge ? (
         <Reanimated.View style={[styles.nodeWrap, nodeStyle]}>
@@ -383,7 +428,28 @@ const styles = StyleSheet.create({
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
   // Тела фиксированной ширины, поэтому столбик центрируем на уровне себя.
   stack: { alignSelf: 'center', gap: BODY_GAP },
-  form: { width: FORM_WIDTH, paddingHorizontal: FORM_PADDING },
+  // overflow обязателен: подсветка строки с кодом уходит за скругления, и её
+  // срезает именно закруглённая маска тела.
+  form: { width: FORM_WIDTH, paddingHorizontal: FORM_PADDING, overflow: 'hidden' },
+  // Подсветка мягкая и на всю ширину блока, чтобы текст вставал ровно на те же
+  // 16 dp, что и номер, — с отступом строка получила бы «дымку» только справа.
+  inviteRow: {
+    marginHorizontal: -FORM_PADDING,
+    paddingHorizontal: FORM_PADDING,
+    backgroundColor: 'rgba(255,255,255,0.35)',
+  },
+  inviteLinkRow: {
+    height: ROW_HEIGHT,
+    marginHorizontal: -FORM_PADDING,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteLink: {
+    fontSize: 14,
+    color: primerkaColors.textSecondary,
+    textDecorationLine: 'underline',
+    ...font,
+  },
   bodyFallback: {
     backgroundColor: 'rgba(255,255,255,0.72)',
     borderWidth: StyleSheet.hairlineWidth,
