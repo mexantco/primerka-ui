@@ -357,8 +357,10 @@ export function PrimerkaScreen({
   }, [openFullscreen, stageOnPan, stageOnPanEnd, stageSwipeSV]);
 
   useEffect(() => {
-    bootstrap();
-  }, [bootstrap]);
+    // Грузка обычно уже сделана на экране входа — тогда здесь просто не надо
+    // второй раз ходить в сеть за одними и теми же данными.
+    if (!hydrated) bootstrap();
+  }, [bootstrap, hydrated]);
 
   const ids = store.currentProductIds();
   const ck = ids.length ? comboKey(ids) : '';

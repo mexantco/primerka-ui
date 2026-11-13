@@ -288,8 +288,30 @@ export type AuthSession = {
   referral?: { applied: boolean; bonus_credits: number; reason?: string };
 };
 
+/**
+ * Таймаут запросов входа. Без него телефон мог висеть на ожидании вечно, если
+ * сервер не отвечает, а вся анимация загрузки — включая обратную — привязана
+ * к тому, что запрос завершился (успехом или падением).
+ */
+const AUTH_TIMEOUT_MS = 15_000;
+
+async function authFetch(path: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+  try {
+    return await fetch(apiUrl(path), { ...init, signal: controller.signal });
+  } catch (e) {
+    if (controller.signal.aborted) {
+      throw new Error('Сервер не ответил за 15 секунд — попробуйте ещё раз');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function authStart(phone: string): Promise<AuthStartResponse> {
-  const r = await fetch(apiUrl('/api/auth/start'), {
+  const r = await authFetch('/api/auth/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone }),
@@ -303,7 +325,7 @@ export async function authComplete(
   referralCode?: string,
 ): Promise<AuthSession> {
   const code = referralCode?.trim().toUpperCase();
-  const r = await fetch(apiUrl('/api/auth/complete'), {
+  const r = await authFetch('/api/auth/complete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

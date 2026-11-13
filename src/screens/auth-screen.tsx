@@ -110,6 +110,19 @@ const HINT_LINE_HEIGHT = 18;
 const MESSENGERS_HEIGHT =
   MESSENGERS_PADDING * 2 + HINT_LINE_HEIGHT + MESSENGERS_INNER_GAP + TILE_HEIGHT;
 
+/** Высота формы: две строки поля разделены волосяной линией. */
+const FORM_HEIGHT = ROW_HEIGHT * 2 + 1;
+/**
+ * Круг, в который блоки схлопываются при загрузке. Дважды радиус — и статический
+ * `GLASS_RADIUS` даёт настоящую окружность: `effectiveCornerPx` обрезает радиус
+ * половиной меньшей стороны, так что на 48×48 он сам становится 24, а дальше
+ * и до 48 поднимать его не нужно.
+ */
+const SPINNER_CIRCLE = GLASS_RADIUS * 2;
+/** Схлопывание блоков в круг и обратно. */
+const COLLAPSE_DURATION = 420;
+const REOPEN_DURATION = 380;
+
 type BodyProps = {
   glass: boolean;
   radius: number;
@@ -148,7 +161,17 @@ function GlassBody({ glass, radius, style, children }: BodyProps) {
  * Где слияния нет (веб, Android ниже 13, iOS ниже 26) — тела рисуются
  * по отдельности, без перешейков.
  */
-export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) => void }) {
+type Props = {
+  onSignedIn: (session: AuthSession) => void;
+  /**
+   * Вход пройден, но приложение ещё собирает свои данные. Экран в этом случае
+   * не уходит, а держит круг с индикатором — под ним происходит грузка, из-за
+   * которой раньше мигала надпись «Загрузка…» на основном экране.
+   */
+  appLoading?: boolean;
+};
+
+export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const [phone, setPhone] = useState('+7');
   /** Сырой текст: это может быть и код, и ссылка целиком. */
   const [inviteText, setInviteText] = useState('');
@@ -188,6 +211,8 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
   const hintIn = useSharedValue(0);
   const iconFirst = useSharedValue(0);
   const iconSecond = useSharedValue(0);
+  const collapse = useSharedValue(0);
+  const spinnerIn = useSharedValue(0);
   const [messengersShown, setMessengersShown] = useState(false);
 
   // Появление блока вычисляем прямо на рендере: React допускает подстройку
@@ -230,6 +255,26 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
       }),
     );
   }, [emerge, hintIn, iconFirst, iconSecond, normalized]);
+
+  /**
+   * Загрузка: блоки сливаются в один и уменьшаются до круга, внутри которого
+   * появляется индикатор. Обратно — когда запрос упал (в том числе по таймауту
+   * из AUTH_TIMEOUT_MS) и приложение не приготовилось.
+   */
+  const loading = busy != null || appLoading;
+
+  useEffect(() => {
+    if (loading) {
+      collapse.value = withTiming(1, {
+        duration: COLLAPSE_DURATION,
+        easing: Easing.inOut(Easing.cubic),
+      });
+      spinnerIn.value = withDelay(240, withTiming(1, { duration: 180 }));
+      return;
+    }
+    spinnerIn.value = withTiming(0, { duration: 120 });
+    collapse.value = withDelay(60, withTiming(0, { duration: REOPEN_DURATION, easing: Easing.out(Easing.cubic) }));
+  }, [collapse, loading, spinnerIn]);
 
   // Фокус после тапа на «Есть промокод?»: клавиатуру не поднимаем, если поле
   // открылось само — код пришёл из магазина или буфера.
@@ -281,9 +326,16 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 
   // Узел растёт вместе с телом вокруг центра середины зазора: его вклад в
   // раскладку ровно BODY_GAP при любом размере, поэтому позиции не плывут.
+  /** Форма и блок действий сходятся в один круг — и по положению, и по габаритам. */
+  const formStyle = useAnimatedStyle(() => ({
+    width: FORM_WIDTH + (SPINNER_CIRCLE - FORM_WIDTH) * collapse.value,
+    height: FORM_HEIGHT + (SPINNER_CIRCLE - FORM_HEIGHT) * collapse.value,
+  }));
+
   const nodeStyle = useAnimatedStyle(() => {
-    const size = CONNECTOR_SIZE * emerge.value;
-    return { width: size, height: size, marginVertical: -(BODY_GAP + size) / 2 };
+    const keep = 1 - collapse.value;
+    const size = CONNECTOR_SIZE * emerge.value * keep;
+    return { width: size, height: size, marginVertical: -(BODY_GAP + size) * keep * 0.5 };
   });
 
   /**
@@ -297,15 +349,26 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
    * отдельной плашкой сверху. Там тело растёт из нулевой высоты на своём месте.
    */
   const messengersStyle = useAnimatedStyle(() => {
-    const p = emerge.value;
-    const from = merge ? NECK_WIDTH : 0;
-    const marginFrom = merge ? -(BODY_GAP + NECK_WIDTH) : -BODY_GAP;
+    const e = emerge.value;
+    const c = collapse.value;
+    const openFrom = merge ? NECK_WIDTH : 0;
+    const openW = openFrom + (FORM_WIDTH - openFrom) * e;
+    const openH = openFrom + (MESSENGERS_HEIGHT - openFrom) * e;
+    const openTop = (merge ? -(BODY_GAP + NECK_WIDTH) : -BODY_GAP) * (1 - e);
+    // Отрицательный отступ уводит блок на место формы: тела накладываются друг
+    // на друга, и объединение — уже один круг. Причём компенсировать нужно и два
+    // постоянных зазора по 30 — узел в схлопнутом состоянии не даёт вклада.
+    const formH = FORM_HEIGHT + (SPINNER_CIRCLE - FORM_HEIGHT) * c;
     return {
-      width: from + (FORM_WIDTH - from) * p,
-      height: from + (MESSENGERS_HEIGHT - from) * p,
-      marginTop: marginFrom * (1 - p),
+      width: openW + (SPINNER_CIRCLE - openW) * c,
+      height: openH + (SPINNER_CIRCLE - openH) * c,
+      marginTop: openTop - (formH + 2 * BODY_GAP) * c,
     };
   });
+
+  const formContentFade = useAnimatedStyle(() => ({ opacity: 1 - collapse.value }));
+  const messengersContentFade = useAnimatedStyle(() => ({ opacity: 1 - collapse.value }));
+  const spinnerStyle = useAnimatedStyle(() => ({ opacity: spinnerIn.value }));
 
   const hintStyle = useAnimatedStyle(() => ({ opacity: hintIn.value }));
   const iconFirstStyle = useAnimatedStyle(() => ({ opacity: iconFirst.value }));
@@ -313,47 +376,55 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
 
   const bodies = (
     <>
-      <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
-        <TextInput
-          ref={phoneRef}
-          value={phone}
-          onChangeText={(value) => setPhone(formatRuPhoneInput(value))}
-          keyboardType="phone-pad"
-          textContentType="telephoneNumber"
-          autoComplete="tel"
-          placeholder="+7"
-          placeholderTextColor={primerkaColors.placeholder}
-          style={styles.row}
-          editable={!busy}
-        />
-        <View style={styles.divider} />
-        {showInvite ? (
-          <TextInput
-            ref={inviteRef}
-            value={inviteText}
-            onChangeText={setInviteText}
-            placeholder="Код или ссылка"
-            placeholderTextColor={primerkaColors.placeholder}
-            style={styles.row}
-            editable={!busy}
-            maxLength={200}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        ) : (
-          <Pressable
-            style={({ pressed }) => [styles.inviteLinkRow, pressed && styles.pressed]}
-            disabled={!!busy}
-            onPress={() => {
-              focusOnOpen.current = true;
-              setShowInvite(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Есть промокод?">
-            <Text style={styles.inviteLink}>Есть промокод?</Text>
-          </Pressable>
-        )}
-      </GlassBody>
+      <Reanimated.View style={[styles.formWrap, formStyle]}>
+        <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
+          <Reanimated.View style={formContentFade} pointerEvents={loading ? 'none' : 'auto'}>
+            <TextInput
+              ref={phoneRef}
+              value={phone}
+              onChangeText={(value) => setPhone(formatRuPhoneInput(value))}
+              keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+              autoComplete="tel"
+              placeholder="+7"
+              placeholderTextColor={primerkaColors.placeholder}
+              style={styles.row}
+              editable={!busy}
+            />
+            <View style={styles.divider} />
+            {showInvite ? (
+              <TextInput
+                ref={inviteRef}
+                value={inviteText}
+                onChangeText={setInviteText}
+                placeholder="Код или ссылка"
+                placeholderTextColor={primerkaColors.placeholder}
+                style={styles.row}
+                editable={!busy}
+                maxLength={200}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            ) : (
+              <Pressable
+                style={({ pressed }) => [styles.inviteLinkRow, pressed && styles.pressed]}
+                disabled={!!busy}
+                onPress={() => {
+                  focusOnOpen.current = true;
+                  setShowInvite(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Есть промокод?">
+                <Text style={styles.inviteLink}>Есть промокод?</Text>
+              </Pressable>
+            )}
+          </Reanimated.View>
+          {/* Заполнитель строки пропал вместе с содержимым — сейчас это только круг. */}
+          <Reanimated.View style={[styles.spinner, spinnerStyle]} pointerEvents="none">
+            <ActivityIndicator size="small" color={primerkaColors.text} />
+          </Reanimated.View>
+        </GlassBody>
+      </Reanimated.View>
       {merge ? (
         <Reanimated.View style={[styles.nodeWrap, nodeStyle]}>
           <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.node} />
@@ -362,43 +433,47 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
       {messengersShown ? (
         <Reanimated.View style={[styles.messengersWrap, messengersStyle]}>
           <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.messengers}>
-            <Reanimated.View style={hintStyle}>
-              <Text style={styles.hint}>Подтвердить номер</Text>
+            <Reanimated.View
+              style={messengersContentFade}
+              pointerEvents={loading ? 'none' : 'auto'}>
+              <Reanimated.View style={hintStyle}>
+                <Text style={styles.hint}>Подтвердить номер</Text>
+              </Reanimated.View>
+              <View style={styles.rowTiles}>
+                <Reanimated.View style={[styles.tileWrap, iconFirstStyle]}>
+                  <Pressable
+                    style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
+                    disabled={!!busy}
+                    onPress={() => signIn('telegram')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Войти через Telegram">
+                    {busy === 'telegram' ? (
+                      <ActivityIndicator color="#2AABEE" />
+                    ) : (
+                      <Ionicons name="paper-plane" size={28} color="#2AABEE" />
+                    )}
+                    <Text style={styles.messengerLabel}>Telegram</Text>
+                  </Pressable>
+                </Reanimated.View>
+                <Reanimated.View style={[styles.tileWrap, iconSecondStyle]}>
+                  <Pressable
+                    style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
+                    disabled={!!busy}
+                    onPress={() => signIn('max')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Войти через MAX">
+                    {busy === 'max' ? (
+                      <ActivityIndicator color={primerkaColors.text} />
+                    ) : (
+                      <View style={styles.maxMark}>
+                        <Text style={styles.maxMarkText}>M</Text>
+                      </View>
+                    )}
+                    <Text style={styles.messengerLabel}>MAX</Text>
+                  </Pressable>
+                </Reanimated.View>
+              </View>
             </Reanimated.View>
-            <View style={styles.rowTiles}>
-              <Reanimated.View style={[styles.tileWrap, iconFirstStyle]}>
-                <Pressable
-                  style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
-                  disabled={!!busy}
-                  onPress={() => signIn('telegram')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Войти через Telegram">
-                  {busy === 'telegram' ? (
-                    <ActivityIndicator color="#2AABEE" />
-                  ) : (
-                    <Ionicons name="paper-plane" size={28} color="#2AABEE" />
-                  )}
-                  <Text style={styles.messengerLabel}>Telegram</Text>
-                </Pressable>
-              </Reanimated.View>
-              <Reanimated.View style={[styles.tileWrap, iconSecondStyle]}>
-                <Pressable
-                  style={({ pressed }) => [styles.messenger, pressed && styles.pressed]}
-                  disabled={!!busy}
-                  onPress={() => signIn('max')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Войти через MAX">
-                  {busy === 'max' ? (
-                    <ActivityIndicator color={primerkaColors.text} />
-                  ) : (
-                    <View style={styles.maxMark}>
-                      <Text style={styles.maxMarkText}>M</Text>
-                    </View>
-                  )}
-                  <Text style={styles.messengerLabel}>MAX</Text>
-                </Pressable>
-              </Reanimated.View>
-            </View>
           </GlassBody>
         </Reanimated.View>
       ) : null}
@@ -425,10 +500,24 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
   // Тела фиксированной ширины, поэтому столбик центрируем на уровне себя.
+  // Зазор остаётся постоянным: тела расходятся и сходятся отступами детей,
+  // а не изменением gap — анимировать gap у LiquidGlassContainer не получается
+  // (его тип style анимированное значение не принимает).
   stack: { alignSelf: 'center', gap: BODY_GAP },
+  formWrap: { alignSelf: 'center' },
   // overflow, чтобы содержимое никогда не вылезало за скруглённый силуэт тела
-  // (важно при схлопывании блока в круг — см. анимацию загрузки).
-  form: { width: FORM_WIDTH, paddingHorizontal: FORM_PADDING, overflow: 'hidden' },
+  // (это же и прячет поле под появляющимся индикатором).
+  form: { width: '100%', height: '100%', paddingHorizontal: FORM_PADDING, overflow: 'hidden' },
+  // Заставка индикатора: лежит поверх полей и центрируется в их коробке.
+  spinner: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   inviteLinkRow: {
     height: ROW_HEIGHT,
     marginHorizontal: -FORM_PADDING,

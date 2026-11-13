@@ -10,9 +10,17 @@ import { AuthScreen } from '@/screens/auth-screen';
 import { PrimerkaScreen } from '@/screens/primerka-screen';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
+/**
+ * Минимум, что держим круг с индикатором на входе: даже если приложение
+ * собралось быстрее, анимация схлопывания должна успеть дойти до конца.
+ */
+const LOADING_HOLD_MS = 700;
+
 export default function Home() {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
+  /** Вход пройден и данные приложения загружены — только тогда показываем экран. */
+  const [entered, setEntered] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,28 +42,50 @@ export default function Home() {
     };
   }, []);
 
+  // Данные грузим под экраном входа: раньше вход отдавал сессию сразу, основной
+  // экран отрисовывался и висел со своей надписью «Загрузка…». Теперь круг с
+  // индикатором на входе закрывает и запросы, и загрузку данных одним движением.
+  useEffect(() => {
+    if (!ready || !session || entered) return;
+    let alive = true;
+    void Promise.all([
+      usePrimerkaStore.getState().bootstrap().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, LOADING_HOLD_MS)),
+    ]).then(() => {
+      if (alive) setEntered(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [entered, ready, session]);
+
   if (!ready) return <View style={{ flex: 1 }} />;
-  if (!session) {
+
+  if (!session || !entered) {
     return (
       <AuthScreen
+        appLoading={session != null}
         onSignedIn={(next) => {
           dbg('session:signin', { phone: next.phone });
           // Чистим память до монтирования экрана: вход мог случиться и без «Выхода»,
           // а держать в сторе чужой профиль нельзя.
           usePrimerkaStore.getState().resetUserData();
           setStorageScope(next.user_id);
+          setEntered(false);
           setSession(next);
           void saveSession(next);
         }}
       />
     );
   }
+
   return (
     <PrimerkaScreen
       accountPhone={session.phone}
       onSignOut={() => {
         dbg('session:signout', { phone: session.phone });
         setStorageScope(null);
+        setEntered(false);
         setSession(null);
         usePrimerkaStore.getState().resetUserData();
         void clearSession();
