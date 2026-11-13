@@ -59,6 +59,12 @@ import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
+/**
+ * Верхний отступ панели кнопок поверх кадра. Он же задаёт границу между зоной
+ * кнопок и зоной кадра: тап ниже этой отметки может считаться тапом по кадру.
+ */
+const STAGE_OVERLAY_PAD_TOP = 28;
+
 export function PrimerkaScreen({
   onSignOut,
   accountPhone,
@@ -153,6 +159,8 @@ export function PrimerkaScreen({
   const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
   const sheetP = useSharedValue(showProductSheet ? 1 : 0);
   const stageRef = useRef<View>(null);
+  /** Высота панели кнопок: из неё же считаем зону, где тап — это кнопка, а не кадр. */
+  const stageOverlayH = useRef(0);
 
   // Непрочитанные ответы поддержки: цифра на плитке профиля.
   useEffect(() => {
@@ -291,13 +299,24 @@ export function PrimerkaScreen({
     if (holdOriginalUri && /^https?:/i.test(holdOriginalUri)) void Image.prefetch(holdOriginalUri);
   }, [holdOriginalUri]);
 
-  const openFullscreen = useCallback(() => {
-    if (!stageImageUri) return;
-    stageRef.current?.measureInWindow((x, y, w, h) => {
-      if (w > 0 && h > 0) setFsOrigin({ x, y, w, h });
-      setFsOpen(true);
-    });
-  }, [stageImageUri]);
+  const openFullscreen = useCallback(
+    (touchY?: number) => {
+      if (!stageImageUri) return;
+      stageRef.current?.measureInWindow((x, y, w, h) => {
+        if (w <= 0 || h <= 0) return;
+        // Панель кнопок лежит поверх кадра и является соседом GestureDetector'а,
+        // а не его потомком, поэтому жест тапа отдаётся и по координатам: касание
+        // по кнопке «Профиль» давало сразу и кнопку, и фулскрин под ней.
+        // Панели считаем её собственную высоту без верхнего отступа — тап над
+        // кнопками остаётся тапом по кадру.
+        const zone = stageOverlayH.current - STAGE_OVERLAY_PAD_TOP;
+        if (showStageGlass && touchY != null && zone > 0 && touchY >= y + h - zone) return;
+        setFsOrigin({ x, y, w, h });
+        setFsOpen(true);
+      });
+    },
+    [showStageGlass, stageImageUri],
+  );
 
   const stageSwipeSV = useSharedValue(stageSwipe ? 1 : 0);
   stageSwipeSV.value = stageSwipe ? 1 : 0;
@@ -331,8 +350,8 @@ export function PrimerkaScreen({
       });
     const tap = Gesture.Tap()
       .maxDistance(12)
-      .onEnd(() => {
-        runOnJS(openFullscreen)();
+      .onEnd((e) => {
+        runOnJS(openFullscreen)(e.absoluteY);
       });
     return Gesture.Exclusive(pan, tap);
   }, [openFullscreen, stageOnPan, stageOnPanEnd, stageSwipeSV]);
@@ -628,7 +647,12 @@ export function PrimerkaScreen({
                 </Text>
               </View>
             ) : null}
-            <View style={styles.stageOverlay} pointerEvents="box-none">
+            <View
+              style={styles.stageOverlay}
+              onLayout={(e) => {
+                stageOverlayH.current = e.nativeEvent.layout.height;
+              }}
+              pointerEvents="box-none">
               {showStageGlass ? (
                 <>
               <View style={styles.stageTextRow}>
@@ -1950,7 +1974,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: 8,
     paddingBottom: 8,
-    paddingTop: 28,
+    paddingTop: STAGE_OVERLAY_PAD_TOP,
     gap: 8,
   },
   stageTextRow: {
