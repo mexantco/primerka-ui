@@ -328,20 +328,18 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: (session: AuthSession) 
         />
         <View style={styles.divider} />
         {showInvite ? (
-          <View style={styles.inviteRow}>
-            <TextInput
-              ref={inviteRef}
-              value={inviteText}
-              onChangeText={setInviteText}
-              placeholder="Код или ссылка"
-              placeholderTextColor={primerkaColors.placeholder}
-              style={styles.row}
-              editable={!busy}
-              maxLength={200}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
+          <TextInput
+            ref={inviteRef}
+            value={inviteText}
+            onChangeText={setInviteText}
+            placeholder="Код или ссылка"
+            placeholderTextColor={primerkaColors.placeholder}
+            style={styles.row}
+            editable={!busy}
+            maxLength={200}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
         ) : (
           <Pressable
             style={({ pressed }) => [styles.inviteLinkRow, pressed && styles.pressed]}
@@ -428,16 +426,9 @@ const styles = StyleSheet.create({
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
   // Тела фиксированной ширины, поэтому столбик центрируем на уровне себя.
   stack: { alignSelf: 'center', gap: BODY_GAP },
-  // overflow обязателен: подсветка строки с кодом уходит за скругления, и её
-  // срезает именно закруглённая маска тела.
+  // overflow, чтобы содержимое никогда не вылезало за скруглённый силуэт тела
+  // (важно при схлопывании блока в круг — см. анимацию загрузки).
   form: { width: FORM_WIDTH, paddingHorizontal: FORM_PADDING, overflow: 'hidden' },
-  // Подсветка мягкая и на всю ширину блока, чтобы текст вставал ровно на те же
-  // 16 dp, что и номер, — с отступом строка получила бы «дымку» только справа.
-  inviteRow: {
-    marginHorizontal: -FORM_PADDING,
-    paddingHorizontal: FORM_PADDING,
-    backgroundColor: 'rgba(255,255,255,0.35)',
-  },
   inviteLinkRow: {
     height: ROW_HEIGHT,
     marginHorizontal: -FORM_PADDING,
