@@ -269,7 +269,10 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
         duration: COLLAPSE_DURATION,
         easing: Easing.inOut(Easing.cubic),
       });
-      spinnerIn.value = withDelay(240, withTiming(1, { duration: 180 }));
+      // Ровно к концу схлопывания: раньше индикатор встаёт в прямоугольник
+      // 116×74, который читается как квадрат со слегка скруглёнными углами,
+      // а не как круг — на середине анимации форма ещё не успела стать кругом.
+      spinnerIn.value = withDelay(COLLAPSE_DURATION, withTiming(1, { duration: 180 }));
       return;
     }
     spinnerIn.value = withTiming(0, { duration: 120 });
