@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -19,6 +19,7 @@ import {
 import Reanimated, {
   Easing,
   runOnJS,
+  useAnimatedReaction,
   withDelay,
   useAnimatedStyle,
   useSharedValue,
@@ -207,6 +208,15 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
    * и без слияния та же картина — `30 − 30 + 0 = 0`. Монтирование и
    * размонтирование в начале движения ничего не меняют на экране.
    */
+  // ВРЕМЕННО: снимок геометрии для разбора формы загрузки. Убрать после диагностики.
+  const formBox = useRef({ w: 0, h: 0 });
+  const msgsBox = useRef({ w: 0, h: 0 });
+  const captureSnapshot = useCallback((summary: string) => {
+    showToast(
+      `${summary} · форма ${formBox.current.w}×${formBox.current.h} · блок ${msgsBox.current.w}×${msgsBox.current.h}`,
+    );
+  }, []);
+
   const emerge = useSharedValue(0);
   const hintIn = useSharedValue(0);
   const iconFirst = useSharedValue(0);
@@ -373,13 +383,30 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const messengersContentFade = useAnimatedStyle(() => ({ opacity: 1 - collapse.value }));
   const spinnerStyle = useAnimatedStyle(() => ({ opacity: spinnerIn.value }));
 
+  // ВРЕМЕННО: снимок на первом появлении индикатора — это и есть состояние, на
+  // которое жалуются. Ловим переход по предыдущему значению, писать нечего.
+  useAnimatedReaction(
+    () => spinnerIn.value,
+    (value, prev) => {
+      if (prev != null && prev <= 0.02 && value > 0.02) {
+        runOnJS(captureSnapshot)(
+          `c=${collapse.value.toFixed(2)} em=${emerge.value.toFixed(2)}`,
+        );
+      }
+    },
+  );
+
   const hintStyle = useAnimatedStyle(() => ({ opacity: hintIn.value }));
   const iconFirstStyle = useAnimatedStyle(() => ({ opacity: iconFirst.value }));
   const iconSecondStyle = useAnimatedStyle(() => ({ opacity: iconSecond.value }));
 
   const bodies = (
     <>
-      <Reanimated.View style={[styles.formWrap, formStyle]}>
+      <Reanimated.View
+        style={[styles.formWrap, formStyle]}
+        onLayout={(e) => {
+          formBox.current = { w: Math.round(e.nativeEvent.layout.width), h: Math.round(e.nativeEvent.layout.height) };
+        }}>
         <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
           <Reanimated.View style={formContentFade} pointerEvents={loading ? 'none' : 'auto'}>
             <TextInput
@@ -434,7 +461,11 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
         </Reanimated.View>
       ) : null}
       {messengersShown ? (
-        <Reanimated.View style={[styles.messengersWrap, messengersStyle]}>
+        <Reanimated.View
+          style={[styles.messengersWrap, messengersStyle]}
+          onLayout={(e) => {
+            msgsBox.current = { w: Math.round(e.nativeEvent.layout.width), h: Math.round(e.nativeEvent.layout.height) };
+          }}>
           <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.messengers}>
             <Reanimated.View
               style={messengersContentFade}
