@@ -575,11 +575,15 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       const restored: Record<string, LookCacheRow> = {};
       for (const [ck, row] of Object.entries(saved)) {
         const local = await getCachedLookUri(ph, ck);
+        // Картинки на устройстве нет — лука тоже нет. Иначе строка возвращалась
+        // бы с удалённым файлом (или с мёртвым remote_url) и давала в галерее
+        // пустую клетку, хотя показать там нечего.
+        if (!local) continue;
         restored[ck] = {
           combo_key: ck,
           product_ids: row.product_ids,
           remote_url: row.remote_url,
-          image_url: local ?? undefined,
+          image_url: local,
           cached: true,
           prompt_preview: row.prompt_preview,
           cost_rub: row.cost_rub,
