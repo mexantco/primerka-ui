@@ -270,26 +270,24 @@ export function ProductsExpandBlock({
     footerClip,
   ]);
 
-  // Доскролл ленты только при смене лука целиком, не при тапе по плитке и не при одной галочке.
+  // Смена лука возвращает список в самое начало. Товары этого лука store уже
+  // поставил первыми, поэтому искать их в глубине ленты не нужно — сразу на
+  // первых позициях. Срабатывает при смене лука целиком: при тапе по плитке и
+  // при одной галочке порядок не трогаем.
   const lookKey = lookSelected.join('+');
   const prevLookKey = useRef(lookKey);
   useEffect(() => {
     const prev = prevLookKey.current;
     prevLookKey.current = lookKey;
-    if (prev === lookKey || progress.value > 0.02) return;
+    if (prev === lookKey) return;
     const prevIds = prev ? prev.split('+') : [];
     if (isSingleLookToggle(prevIds, lookSelected)) return;
-    const focusUid = lookSelected[0];
-    if (!focusUid) return;
-    const idx = products.findIndex((p) => p.uid === focusUid);
-    if (idx < 0) return;
-    const target = Math.min(
-      Math.max(0, STRIP_X + (idx + 1) * PITCH + TILE / 2 - stripViewW / 3),
-      maxX.value,
-    );
     cancelAnimation(scrollX);
-    scrollX.value = withSpring(target, SCROLL_TO_SPRING);
-  }, [lookKey, lookSelected, stripViewW, progress, scrollX, maxX, products]);
+    scrollX.value = withSpring(0, SCROLL_TO_SPRING);
+    // И развёрнутая сетка тоже уходит наверх: порядок в ней тот же.
+    cancelAnimation(scrollY);
+    scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
+  }, [lookKey, lookSelected, scrollX, scrollY]);
 
   const handleAddProduct = useCallback(() => {
     onAddProduct();

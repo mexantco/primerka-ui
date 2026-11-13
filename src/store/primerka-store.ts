@@ -680,7 +680,15 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       if (p && uids.length < MAX_LOOK && !uids.includes(p.uid)) uids.push(p.uid);
     }
     if (!uids.length) return;
+    // Товары лука встают в начало списка своим порядком: иначе их всё равно
+    // пришлось бы искать скроллом, а впереди висят чужие позиции. Комбинация
+    // от порядка списка не зависит — её задаёт lookSelected.
+    const inLook = uids
+      .map((uid) => get().products.find((p) => p.uid === uid))
+      .filter((p): p is Product => !!p);
+    const rest = get().products.filter((p) => !uids.includes(p.uid));
     set({
+      products: [...inLook, ...rest],
       lookSelected: uids,
       activeUid: uids[0],
       detailOpen: false,
