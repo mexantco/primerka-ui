@@ -31,6 +31,7 @@ import { AppBackground } from '@/components/primerka/app-background';
 import { showToast } from '@/components/primerka/toast';
 import { authComplete, authStart, type AuthChannel, type AuthSession } from '@/lib/api';
 import { formatRuPhoneInput, normalizeRuPhone } from '@/lib/phone';
+import { dbg } from '@/lib/debug-log';
 import { readPendingReferral, writePendingReferral } from '@/lib/storage';
 import { extractReferralCode } from '@/lib/store-referrer';
 import { primerkaColors, primerkaFontFamily } from '@/theme/primerka';
@@ -209,12 +210,16 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
    * размонтирование в начале движения ничего не меняют на экране.
    */
   // ВРЕМЕННО: снимок геометрии для разбора формы загрузки. Убрать после диагностики.
+  // В консоль, а не тостом: чтоб можно было прислать вывод терминала `expo start`.
   const formBox = useRef({ w: 0, h: 0 });
   const msgsBox = useRef({ w: 0, h: 0 });
-  const captureSnapshot = useCallback((summary: string) => {
-    showToast(
-      `${summary} · форма ${formBox.current.w}×${formBox.current.h} · блок ${msgsBox.current.w}×${msgsBox.current.h}`,
-    );
+  const captureSnapshot = useCallback((collapseNow: number, emergeNow: number) => {
+    dbg('auth:collapse', {
+      collapse: Number(collapseNow.toFixed(2)),
+      emerge: Number(emergeNow.toFixed(2)),
+      form: `${formBox.current.w}x${formBox.current.h}`,
+      msgs: `${msgsBox.current.w}x${msgsBox.current.h}`,
+    });
   }, []);
 
   const emerge = useSharedValue(0);
@@ -389,9 +394,7 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     () => spinnerIn.value,
     (value, prev) => {
       if (prev != null && prev <= 0.02 && value > 0.02) {
-        runOnJS(captureSnapshot)(
-          `c=${collapse.value.toFixed(2)} em=${emerge.value.toFixed(2)}`,
-        );
+        runOnJS(captureSnapshot)(collapse.value, emerge.value);
       }
     },
   );
