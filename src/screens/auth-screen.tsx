@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -19,7 +19,6 @@ import {
 import Reanimated, {
   Easing,
   runOnJS,
-  useAnimatedReaction,
   withDelay,
   useAnimatedStyle,
   useSharedValue,
@@ -31,7 +30,6 @@ import { AppBackground } from '@/components/primerka/app-background';
 import { showToast } from '@/components/primerka/toast';
 import { authComplete, authStart, type AuthChannel, type AuthSession } from '@/lib/api';
 import { formatRuPhoneInput, normalizeRuPhone } from '@/lib/phone';
-import { dbg } from '@/lib/debug-log';
 import { readPendingReferral, writePendingReferral } from '@/lib/storage';
 import { extractReferralCode } from '@/lib/store-referrer';
 import { primerkaColors, primerkaFontFamily } from '@/theme/primerka';
@@ -209,19 +207,6 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
    * и без слияния та же картина — `30 − 30 + 0 = 0`. Монтирование и
    * размонтирование в начале движения ничего не меняют на экране.
    */
-  // ВРЕМЕННО: снимок геометрии для разбора формы загрузки. Убрать после диагностики.
-  // В консоль, а не тостом: чтоб можно было прислать вывод терминала `expo start`.
-  const formBox = useRef({ w: 0, h: 0 });
-  const msgsBox = useRef({ w: 0, h: 0 });
-  const captureSnapshot = useCallback((collapseNow: number, emergeNow: number) => {
-    dbg('auth:collapse', {
-      collapse: Number(collapseNow.toFixed(2)),
-      emerge: Number(emergeNow.toFixed(2)),
-      form: `${formBox.current.w}x${formBox.current.h}`,
-      msgs: `${msgsBox.current.w}x${msgsBox.current.h}`,
-    });
-  }, []);
-
   const emerge = useSharedValue(0);
   const hintIn = useSharedValue(0);
   const iconFirst = useSharedValue(0);
@@ -373,14 +358,16 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     const openW = openFrom + (FORM_WIDTH - openFrom) * e;
     const openH = openFrom + (MESSENGERS_HEIGHT - openFrom) * e;
     const openTop = (merge ? -(BODY_GAP + NECK_WIDTH) : -BODY_GAP) * (1 - e);
-    // Отрицательный отступ уводит блок на место формы: тела накладываются друг
-    // на друга, и объединение — уже один круг. Причём компенсировать нужно и два
-    // постоянных зазора по 30 — узел в схлопнутом состоянии не даёт вклада.
-    const formH = FORM_HEIGHT + (SPINNER_CIRCLE - FORM_HEIGHT) * c;
+    // К концу блок схлопывается в ноль, и остаётся ровно одно тело — форма.
+    // Это важно: два слипшихся тела дают smin-раздутие на k/4 (8 dp), а границы
+    // контейнера равны коробке детей, поэтому раздутый круг срезался ими и
+    // превращался в квадрат со скруглёнными углами. С одним телом smin не
+    // выполняется, раздутия нет — круг чистый. Отступ закрывает оба постоянных
+    // зазора (30 + 30): 60 + marginTop + 0 = 0, стек по высоте сходится к форме.
     return {
-      width: openW + (SPINNER_CIRCLE - openW) * c,
-      height: openH + (SPINNER_CIRCLE - openH) * c,
-      marginTop: openTop - (formH + 2 * BODY_GAP) * c,
+      width: openW * (1 - c),
+      height: openH * (1 - c),
+      marginTop: openTop - 2 * BODY_GAP * c,
     };
   });
 
@@ -388,28 +375,13 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const messengersContentFade = useAnimatedStyle(() => ({ opacity: 1 - collapse.value }));
   const spinnerStyle = useAnimatedStyle(() => ({ opacity: spinnerIn.value }));
 
-  // ВРЕМЕННО: снимок на первом появлении индикатора — это и есть состояние, на
-  // которое жалуются. Ловим переход по предыдущему значению, писать нечего.
-  useAnimatedReaction(
-    () => spinnerIn.value,
-    (value, prev) => {
-      if (prev != null && prev <= 0.02 && value > 0.02) {
-        runOnJS(captureSnapshot)(collapse.value, emerge.value);
-      }
-    },
-  );
-
   const hintStyle = useAnimatedStyle(() => ({ opacity: hintIn.value }));
   const iconFirstStyle = useAnimatedStyle(() => ({ opacity: iconFirst.value }));
   const iconSecondStyle = useAnimatedStyle(() => ({ opacity: iconSecond.value }));
 
   const bodies = (
     <>
-      <Reanimated.View
-        style={[styles.formWrap, formStyle]}
-        onLayout={(e) => {
-          formBox.current = { w: Math.round(e.nativeEvent.layout.width), h: Math.round(e.nativeEvent.layout.height) };
-        }}>
+      <Reanimated.View style={[styles.formWrap, formStyle]}>
         <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
           <Reanimated.View style={formContentFade} pointerEvents={loading ? 'none' : 'auto'}>
             <TextInput
@@ -464,11 +436,7 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
         </Reanimated.View>
       ) : null}
       {messengersShown ? (
-        <Reanimated.View
-          style={[styles.messengersWrap, messengersStyle]}
-          onLayout={(e) => {
-            msgsBox.current = { w: Math.round(e.nativeEvent.layout.width), h: Math.round(e.nativeEvent.layout.height) };
-          }}>
+        <Reanimated.View style={[styles.messengersWrap, messengersStyle]}>
           <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.messengers}>
             <Reanimated.View
               style={messengersContentFade}
