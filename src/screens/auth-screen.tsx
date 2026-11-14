@@ -150,7 +150,14 @@ type BodyProps = {
 function GlassBody({ glass, radius, style, children }: BodyProps) {
   if (!glass) return <View style={[style, styles.bodyFallback]}>{children}</View>;
   return (
-    <LiquidGlassView {...GLASS_MATERIAL} borderRadius={radius} style={style}>
+    <LiquidGlassView
+      {...GLASS_MATERIAL}
+      borderRadius={radius}
+      style={style}
+      // ВРЕМЕННО: натив сам говорит, каким пайплайном нарисовано и что пошло
+      // не так. Если шейдер не собрался — контейнер откатывается на свой прямоугольник.
+      onPipelineReady={(e) => dbg('glass:pipeline', { ...e.nativeEvent, radius })}
+      onError={(e) => dbg('glass:error', { ...e.nativeEvent, radius })}>
       {children}
     </LiquidGlassView>
   );
