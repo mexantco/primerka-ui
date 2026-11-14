@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -19,6 +19,7 @@ import {
 import Reanimated, {
   Easing,
   runOnJS,
+  useAnimatedReaction,
   withDelay,
   useAnimatedStyle,
   useSharedValue,
@@ -30,6 +31,7 @@ import { AppBackground } from '@/components/primerka/app-background';
 import { showToast } from '@/components/primerka/toast';
 import { authComplete, authStart, type AuthChannel, type AuthSession } from '@/lib/api';
 import { formatRuPhoneInput, normalizeRuPhone } from '@/lib/phone';
+import { dbg } from '@/lib/debug-log';
 import { readPendingReferral, writePendingReferral } from '@/lib/storage';
 import { extractReferralCode } from '@/lib/store-referrer';
 import { primerkaColors, primerkaFontFamily } from '@/theme/primerka';
@@ -207,6 +209,24 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
    * и без слияния та же картина — `30 − 30 + 0 = 0`. Монтирование и
    * размонтирование в начале движения ничего не меняют на экране.
    */
+  /**
+   * ВРЕМЕННО: снимок на первом появлении индикатора. Лог важен тем, что рядом с
+   * размерами тел показывает и сам контейнер: если его коробка меньше круга —
+   * контейнер режет стекло, и край становится прямым. Убрать после разбора.
+   */
+  const formBox = useRef({ w: 0, h: 0 });
+  const msgsBox = useRef({ w: 0, h: 0 });
+  const stackBox = useRef({ w: 0, h: 0 });
+  const captureSnapshot = useCallback((collapseNow: number, emergeNow: number) => {
+    dbg('auth:collapse', {
+      collapse: Number(collapseNow.toFixed(2)),
+      emerge: Number(emergeNow.toFixed(2)),
+      form: `${formBox.current.w}x${formBox.current.h}`,
+      msgs: `${msgsBox.current.w}x${msgsBox.current.h}`,
+      stack: `${stackBox.current.w}x${stackBox.current.h}`,
+    });
+  }, []);
+
   const emerge = useSharedValue(0);
   const hintIn = useSharedValue(0);
   const iconFirst = useSharedValue(0);
@@ -380,13 +400,31 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const messengersContentFade = useAnimatedStyle(() => ({ opacity: 1 - collapse.value }));
   const spinnerStyle = useAnimatedStyle(() => ({ opacity: spinnerIn.value }));
 
+  // ВРЕМЕННО: снимок в момент первого показа индикатора — состояние, на которое
+  // жалуются. Ловим переход по предыдущему значению, писать в эффектах нечего.
+  useAnimatedReaction(
+    () => spinnerIn.value,
+    (value, prev) => {
+      if (prev != null && prev <= 0.02 && value > 0.02) {
+        runOnJS(captureSnapshot)(collapse.value, emerge.value);
+      }
+    },
+  );
+
   const hintStyle = useAnimatedStyle(() => ({ opacity: hintIn.value }));
   const iconFirstStyle = useAnimatedStyle(() => ({ opacity: iconFirst.value }));
   const iconSecondStyle = useAnimatedStyle(() => ({ opacity: iconSecond.value }));
 
   const bodies = (
     <>
-      <Reanimated.View style={[styles.formWrap, formStyle]}>
+      <Reanimated.View
+        style={[styles.formWrap, formStyle]}
+        onLayout={(e) => {
+          formBox.current = {
+            w: Math.round(e.nativeEvent.layout.width),
+            h: Math.round(e.nativeEvent.layout.height),
+          };
+        }}>
         <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.form}>
           <Reanimated.View style={formContentFade} pointerEvents={loading ? 'none' : 'auto'}>
             <TextInput
@@ -441,7 +479,14 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
         </Reanimated.View>
       ) : null}
       {messengersShown ? (
-        <Reanimated.View style={[styles.messengersWrap, messengersStyle]}>
+        <Reanimated.View
+          style={[styles.messengersWrap, messengersStyle]}
+          onLayout={(e) => {
+            msgsBox.current = {
+              w: Math.round(e.nativeEvent.layout.width),
+              h: Math.round(e.nativeEvent.layout.height),
+            };
+          }}>
           <GlassBody glass={glass} radius={GLASS_RADIUS} style={styles.messengers}>
             <Reanimated.View
               style={messengersContentFade}
@@ -495,11 +540,28 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
       <AppBackground />
       <SafeAreaView style={styles.safe}>
         {merge ? (
-          <LiquidGlassContainer spacing={MERGE_SPACING} style={styles.stack}>
+          <LiquidGlassContainer
+            spacing={MERGE_SPACING}
+            style={styles.stack}
+            onLayout={(e) => {
+              stackBox.current = {
+                w: Math.round(e.nativeEvent.layout.width),
+                h: Math.round(e.nativeEvent.layout.height),
+              };
+            }}>
             {bodies}
           </LiquidGlassContainer>
         ) : (
-          <View style={styles.stack}>{bodies}</View>
+          <View
+            style={styles.stack}
+            onLayout={(e) => {
+              stackBox.current = {
+                w: Math.round(e.nativeEvent.layout.width),
+                h: Math.round(e.nativeEvent.layout.height),
+              };
+            }}>
+            {bodies}
+          </View>
         )}
       </SafeAreaView>
     </View>
@@ -510,10 +572,12 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
   // Тела фиксированной ширины, поэтому столбик центрируем на уровне себя.
-  // Зазор остаётся постоянным: тела расходятся и сходятся отступами детей,
-  // а не изменением gap — анимировать gap у LiquidGlassContainer не получается
-  // (его тип style анимированное значение не принимает).
-  stack: { alignSelf: 'center', gap: BODY_GAP },
+  // Зазор остаётся постоянным: тела расходятся и сходятся отступами детей.
+  // padding — страховка от обрезки: контейнер режет стекло по своим границам,
+  // а smin-вспучивание и любой остаток второй тела вылезают за коробку детей.
+  // 10 dp с каждой стороны закрывают и вспучивание k/4 (8 dp), и случай, когда
+  // круг по какой-то причине оказывается чуть больше своей коробки.
+  stack: { alignSelf: 'center', gap: BODY_GAP, padding: 10 },
   formWrap: { alignSelf: 'center' },
   // overflow, чтобы содержимое никогда не вылезало за скруглённый силуэт тела
   // (это же и прячет поле под появляющимся индикатором).
