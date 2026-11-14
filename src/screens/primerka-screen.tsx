@@ -649,6 +649,23 @@ export function PrimerkaScreen({
                 </Text>
               </View>
             ) : null}
+            {/* Главное действие — в правом верхнем углу кадра: к результату,
+                а не к нижней панели иконок. Пока результата нет — «Примерка»
+                с радужной кромкой и вращающимся светом. */}
+            {showStageGlass && showLookAction ? (
+              <View style={styles.stageAction} pointerEvents="box-none">
+                {hasCachedLook ? (
+                  <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
+                ) : (
+                  <GlassBtn
+                    label="Примерка"
+                    iridescent
+                    disabled={tryonBusy}
+                    onPress={() => runTryonRequest()}
+                  />
+                )}
+              </View>
+            ) : null}
             <View
               style={styles.stageOverlay}
               onLayout={(e) => {
@@ -658,12 +675,6 @@ export function PrimerkaScreen({
               {showStageGlass ? (
                 <>
               <View style={styles.stageTextRow}>
-                {showLookAction && !hasCachedLook ? (
-                  <GlassBtn label="Примерка" disabled={tryonBusy} onPress={() => runTryonRequest()} />
-                ) : null}
-                {showLookAction && hasCachedLook ? (
-                  <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
-                ) : null}
                 {tryonFailComboKey === ck && !hasCachedLook ? (
                   <>
                     <GlassBtn
@@ -1962,6 +1973,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
     backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  // Главное действие в правом верхнем углу кадра результата.
+  stageAction: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
   },
   stageMsg: {
     position: 'absolute',
