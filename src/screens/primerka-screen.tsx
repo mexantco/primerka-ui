@@ -658,7 +658,7 @@ export function PrimerkaScreen({
                   <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
                 ) : (
                   <GlassBtn
-                    label="Примерка"
+                    label="Примерить"
                     iridescent
                     disabled={tryonBusy}
                     onPress={() => runTryonRequest()}
@@ -1574,11 +1574,12 @@ function ProductSheetFields({
           <Text style={styles.detailTitle}>Новый товар</Text>
           <TextInput
             style={styles.input}
-            placeholder="Ссылка Wildberries"
+            placeholder="Ссылка Wildberries или Lamoda"
             placeholderTextColor={primerkaColors.placeholder}
             value={addUrl}
             onChangeText={setAddUrl}
             autoCapitalize="none"
+            underlineColorAndroid="transparent"
           />
           <View style={styles.btnRow}>
             <Btn fill label="Загрузить карточку" onPress={onResolveCard} />
@@ -1607,6 +1608,7 @@ function ProductSheetFields({
                 value={manualLink}
                 onChangeText={setManualLink}
                 autoCapitalize="none"
+                underlineColorAndroid="transparent"
               />
               <View style={styles.btnRow}>
                 <Btn fill label="Добавить товар" disabled={!manualImageUri || manualBusy} onPress={onAddManual} />
