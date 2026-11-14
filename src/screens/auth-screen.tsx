@@ -121,6 +121,19 @@ const FORM_HEIGHT = ROW_HEIGHT * 2 + 1;
  * и до 48 поднимать его не нужно.
  */
 const SPINNER_CIRCLE = GLASS_RADIUS * 2;
+/**
+ * Доля остатка второго тела при схлопывании. Не «1 − c»: в логе `collapse: 1` —
+ * это округление, а на деле 0.999x, и остаток остаётся субпиксельным, но
+ * ненулевым. Контейнер такое тело не отбрасывает, оно участвует в smin и даёт
+ * кругу раздутие — то самое «не полностью круглый». Здесь остаток гаснет в
+ * ровный ноль к 85 %, дальше тела в слиянии не участвуют, и состояние повторного
+ * входа совпадает с холодным (там второго тела нет сразу).
+ */
+const vanishRatio = (collapse: number) => {
+  'worklet';
+  return Math.min(1, Math.max(0, (1 - collapse) / 0.15));
+};
+
 /** Схлопывание блоков в круг и обратно. */
 const COLLAPSE_DURATION = 420;
 const REOPEN_DURATION = 380;
@@ -219,8 +232,8 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const stackBox = useRef({ w: 0, h: 0 });
   const captureSnapshot = useCallback((collapseNow: number, emergeNow: number) => {
     dbg('auth:collapse', {
-      collapse: Number(collapseNow.toFixed(2)),
-      emerge: Number(emergeNow.toFixed(2)),
+      collapse: Number(collapseNow.toFixed(4)),
+      emerge: Number(emergeNow.toFixed(4)),
       form: `${formBox.current.w}x${formBox.current.h}`,
       msgs: `${msgsBox.current.w}x${msgsBox.current.h}`,
       stack: `${stackBox.current.w}x${stackBox.current.h}`,
@@ -356,9 +369,9 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   }));
 
   const nodeStyle = useAnimatedStyle(() => {
-    const keep = 1 - collapse.value;
-    const size = CONNECTOR_SIZE * emerge.value * keep;
-    return { width: size, height: size, marginVertical: -(BODY_GAP + size) * keep * 0.5 };
+    const vanish = vanishRatio(collapse.value);
+    const size = CONNECTOR_SIZE * emerge.value * vanish;
+    return { width: size, height: size, marginVertical: -(BODY_GAP + size) * vanish * 0.5 };
   });
 
   /**
@@ -389,10 +402,11 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     // отрицательный хвост, стек сжимался ниже круга, и контейнер срезал круг
     // снизу — получался блок, а не круг. В конце отступ закрывает оба
     // постоянных зазора (30 + 30): 60 + (-60) + 0 = 0.
+    const vanish = vanishRatio(c);
     return {
-      width: openW * (1 - c),
-      height: openH * (1 - c),
-      marginTop: openTop * (1 - c) - 2 * BODY_GAP * c,
+      width: openW * vanish,
+      height: openH * vanish,
+      marginTop: openTop * vanish - 2 * BODY_GAP * c,
     };
   });
 
