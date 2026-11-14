@@ -131,7 +131,12 @@ const SPINNER_CIRCLE = GLASS_RADIUS * 2;
  */
 const vanishRatio = (collapse: number) => {
   'worklet';
-  return Math.min(1, Math.max(0, (1 - collapse) / 0.15));
+  // Линейно к нулю к 85 % схлопывания (не к 100 %): остаток второго тела
+  // гаснет ровно в ноль ещё до конца, и smin не раздувает круг. Прежняя
+  // кривая `(1 - c) / 0.15` держала тело полным до 85 % и схлопывала его
+  // рывком в последние 15 % — блок выглядел прямоугольником почти всю
+  // анимацию.
+  return Math.min(1, Math.max(0, (0.85 - collapse) / 0.85));
 };
 
 /** Схлопывание блоков в круг и обратно. */
@@ -251,13 +256,11 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const spinnerIn = useSharedValue(0);
   const [messengersShown, setMessengersShown] = useState(false);
   /**
-   * Индикатор уже виден — схлопывание кончилось. Нулевые тела (узел и
-   * мессенджеры) снимаются с дерева: контейнер в этом состоянии на повторном
-   * входе красил свой прямоугольник 68×68 вместо круга. Холодный старт без
-   * мессенджеров на этом же состоянии даёт круг — различие только в наличии
-   * двух нулевых стеклянных детей.
+   * Тела схлопнулись — снимаем их с дерева. Контейнер с одним телом рисует
+   * круг; с нулевыми детьми в повторном входе он красил свой прямоугольник.
+   * Снимаем чуть раньше порога vanish=0 (см. реакцию ниже).
    */
-  const [spinnerShown, setSpinnerShown] = useState(false);
+  const [bodiesFolded, setBodiesFolded] = useState(false);
 
   // Появление блока вычисляем прямо на рендере: React допускает подстройку
   // состояния из производного значения, и это не попадает под запрет на setState
@@ -382,13 +385,19 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const nodeStyle = useAnimatedStyle(() => {
     const vanish = vanishRatio(collapse.value);
     const size = CONNECTOR_SIZE * emerge.value * vanish;
-    // Нулевой узел гасит ровно зазор перед собой (gap в стеке), иначе холодный
-    // старт держит лишние BODY_GAP: стек 68×98 вместо 68×68, и снятие узла с
-    // дерева в конце дёргает контейнер.
-    if (size <= 0) {
-      return { width: 0, height: 0, marginTop: -BODY_GAP, marginBottom: 0 };
-    }
-    return { width: size, height: size, marginVertical: -(BODY_GAP + size) * vanish * 0.5 };
+    // Стопка gap (30) перед узлом. При любом размере узел + отступы дают
+    // ровно BODY_GAP, поэтому позиции не плывут. Когда vanish гаснет, второе
+    // слагаемое догасит остаток зазора: узел уходит из раскладки без скачка,
+    // и снятие его с дерева в конце ничего не двигает.
+    //
+    // Ровно эти −15/−15 при size=0, vanish=1 — иначе узел прыгает в край
+    // формы в первый кадр эмердженса, и блок мессенджеров уезжает от перемычки.
+    return {
+      width: size,
+      height: size,
+      marginVertical:
+        -(BODY_GAP + size) * vanish * 0.5 - (1 - vanish) * BODY_GAP * 0.5,
+    };
   });
 
   /**
@@ -420,11 +429,10 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     // снизу — получался блок, а не круг. В конце отступ закрывает оба
     // постоянных зазора (30 + 30): 60 + (-60) + 0 = 0.
     const vanish = vanishRatio(c);
-    const nodeSize = CONNECTOR_SIZE * e * vanish;
-    // Узел при нулевом размере уже снял первый зазор — мессенджеры гасят только
-    // второй, иначе отступ −60 при отсутствующем вкладе узла сжимает стек
-    // ниже круга.
-    const gapCancel = nodeSize <= 0 ? BODY_GAP : 2 * BODY_GAP;
+    // Зазоров в стеке два (30+30). Пока узел жив, он гасит один из них и
+    // мессенджеры закрывают второй; когда vanish снял узел — мессенджеры
+    // закрывают оба. Плавно, без скачка на границе.
+    const gapCancel = BODY_GAP * (1 + vanish);
     return {
       width: openW * vanish,
       height: openH * vanish,
@@ -443,11 +451,19 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     (value, prev) => {
       if (prev != null && prev <= 0.02 && value > 0.02) {
         runOnJS(captureSnapshot)(collapse.value, emerge.value);
-        runOnJS(setSpinnerShown)(true);
       }
-      if (prev != null && prev > 0.02 && value <= 0.02) {
-        runOnJS(setSpinnerShown)(false);
-      }
+    },
+  );
+
+  // Тела снимаем, когда vanish уже 0 (85 % схлопывания): раньше они ещё
+  // видны, снятие дёргало бы блок; позже контейнер успевает нарисовать
+  // свой прямоугольник с bodyCount=0.
+  useAnimatedReaction(
+    () => vanishRatio(collapse.value),
+    (value, prev) => {
+      if (prev == null) return;
+      if (prev > 0 && value <= 0) runOnJS(setBodiesFolded)(true);
+      if (prev <= 0 && value > 0) runOnJS(setBodiesFolded)(false);
     },
   );
 
@@ -513,12 +529,12 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
           </Reanimated.View>
         </GlassBody>
       </Reanimated.View>
-      {merge && !spinnerShown ? (
+      {merge && !bodiesFolded ? (
         <Reanimated.View style={[styles.nodeWrap, nodeStyle]}>
           <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.node} />
         </Reanimated.View>
       ) : null}
-      {messengersShown && !spinnerShown ? (
+      {messengersShown && !bodiesFolded ? (
         <Reanimated.View
           style={[styles.messengersWrap, messengersStyle]}
           onLayout={(e) => {
