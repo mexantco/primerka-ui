@@ -1579,6 +1579,10 @@ function ProductSheetFields({
             value={addUrl}
             onChangeText={setAddUrl}
             autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            autoComplete="off"
+            importantForAutofill="no"
             underlineColorAndroid="transparent"
           />
           <View style={styles.btnRow}>
@@ -1608,6 +1612,10 @@ function ProductSheetFields({
                 value={manualLink}
                 onChangeText={setManualLink}
                 autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                autoComplete="off"
+                importantForAutofill="no"
                 underlineColorAndroid="transparent"
               />
               <View style={styles.btnRow}>
@@ -1908,6 +1916,11 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     backgroundColor: 'rgba(255,255,255,0.38)',
     color: primerkaColors.text,
+    // Android: подсказка/текст не подчёркиваем и ничего не автозаполняем —
+    // тёмная полоса под плейсхолдером шла от спеллчека/автофилла, а не от
+    // underlineColorAndroid (в RN 0.88 он и так transparent).
+    borderBottomWidth: 0,
+    textDecorationLine: 'none',
     ...font,
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
