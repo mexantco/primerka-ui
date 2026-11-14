@@ -149,15 +149,11 @@ type BodyProps = {
 /** Одно стеклянное тело столбика; без стекла — светлая плашка, текст тот же. */
 function GlassBody({ glass, radius, style, children }: BodyProps) {
   if (!glass) return <View style={[style, styles.bodyFallback]}>{children}</View>;
+  // Без onPipelineReady/onError: контейнер глушит тела (`glassSuppressed`),
+  // их onDraw выходит до emit, а у LiquidGlassContainer этих событий нет
+  // в codegen — лог с тел не приходит никогда.
   return (
-    <LiquidGlassView
-      {...GLASS_MATERIAL}
-      borderRadius={radius}
-      style={style}
-      // ВРЕМЕННО: натив сам говорит, каким пайплайном нарисовано и что пошло
-      // не так. Если шейдер не собрался — контейнер откатывается на свой прямоугольник.
-      onPipelineReady={(e) => dbg('glass:pipeline', { ...e.nativeEvent, radius })}
-      onError={(e) => dbg('glass:error', { ...e.nativeEvent, radius })}>
+    <LiquidGlassView {...GLASS_MATERIAL} borderRadius={radius} style={style}>
       {children}
     </LiquidGlassView>
   );
@@ -254,6 +250,14 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const collapse = useSharedValue(0);
   const spinnerIn = useSharedValue(0);
   const [messengersShown, setMessengersShown] = useState(false);
+  /**
+   * Индикатор уже виден — схлопывание кончилось. Нулевые тела (узел и
+   * мессенджеры) снимаются с дерева: контейнер в этом состоянии на повторном
+   * входе красил свой прямоугольник 68×68 вместо круга. Холодный старт без
+   * мессенджеров на этом же состоянии даёт круг — различие только в наличии
+   * двух нулевых стеклянных детей.
+   */
+  const [spinnerShown, setSpinnerShown] = useState(false);
 
   // Появление блока вычисляем прямо на рендере: React допускает подстройку
   // состояния из производного значения, и это не попадает под запрет на setState
@@ -378,6 +382,12 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const nodeStyle = useAnimatedStyle(() => {
     const vanish = vanishRatio(collapse.value);
     const size = CONNECTOR_SIZE * emerge.value * vanish;
+    // Нулевой узел гасит ровно зазор перед собой (gap в стеке), иначе холодный
+    // старт держит лишние BODY_GAP: стек 68×98 вместо 68×68, и снятие узла с
+    // дерева в конце дёргает контейнер.
+    if (size <= 0) {
+      return { width: 0, height: 0, marginTop: -BODY_GAP, marginBottom: 0 };
+    }
     return { width: size, height: size, marginVertical: -(BODY_GAP + size) * vanish * 0.5 };
   });
 
@@ -410,10 +420,15 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     // снизу — получался блок, а не круг. В конце отступ закрывает оба
     // постоянных зазора (30 + 30): 60 + (-60) + 0 = 0.
     const vanish = vanishRatio(c);
+    const nodeSize = CONNECTOR_SIZE * e * vanish;
+    // Узел при нулевом размере уже снял первый зазор — мессенджеры гасят только
+    // второй, иначе отступ −60 при отсутствующем вкладе узла сжимает стек
+    // ниже круга.
+    const gapCancel = nodeSize <= 0 ? BODY_GAP : 2 * BODY_GAP;
     return {
       width: openW * vanish,
       height: openH * vanish,
-      marginTop: openTop * vanish - 2 * BODY_GAP * c,
+      marginTop: openTop * vanish - gapCancel * c,
     };
   });
 
@@ -428,6 +443,10 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     (value, prev) => {
       if (prev != null && prev <= 0.02 && value > 0.02) {
         runOnJS(captureSnapshot)(collapse.value, emerge.value);
+        runOnJS(setSpinnerShown)(true);
+      }
+      if (prev != null && prev > 0.02 && value <= 0.02) {
+        runOnJS(setSpinnerShown)(false);
       }
     },
   );
@@ -494,12 +513,12 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
           </Reanimated.View>
         </GlassBody>
       </Reanimated.View>
-      {merge ? (
+      {merge && !spinnerShown ? (
         <Reanimated.View style={[styles.nodeWrap, nodeStyle]}>
           <GlassBody glass radius={CONNECTOR_SIZE / 2} style={styles.node} />
         </Reanimated.View>
       ) : null}
-      {messengersShown ? (
+      {messengersShown && !spinnerShown ? (
         <Reanimated.View
           style={[styles.messengersWrap, messengersStyle]}
           onLayout={(e) => {
