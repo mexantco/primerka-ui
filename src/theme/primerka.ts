@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-
 /** Визуальные токены из static/index.html */
 export const primerkaColors = {
   pageBg: 'transparent',
@@ -37,11 +35,8 @@ export const primerkaLayout = {
   fieldRadius: 14,
 };
 
-export const primerkaFontFamily = Platform.select({
-  web: 'Gilroy',
-  ios: 'System',
-  default: 'sans-serif',
-}) as string;
+/** Единый шрифт интерфейса — Gilroy (файлы в assets/fonts, грузятся в _layout). */
+export const primerkaFontFamily = 'Gilroy';
 
 export const primerkaSpacing = {
   xs: 4,
