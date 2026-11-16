@@ -21,12 +21,12 @@ const GILROY_FACES: Parameters<typeof Font.loadAsync>[0] = [
   {
     fontFamily: 'Gilroy',
     fontDefinitions: [
-      { path: require('../assets/fonts/Gilroy-Light.ttf'), weight: '300' },
-      { path: require('../assets/fonts/Gilroy-Regular.ttf'), weight: '400' },
-      { path: require('../assets/fonts/Gilroy-Medium.ttf'), weight: '500' },
-      { path: require('../assets/fonts/Gilroy-Semibold.ttf'), weight: '600' },
-      { path: require('../assets/fonts/Gilroy-Bold.ttf'), weight: '700' },
-      { path: require('../assets/fonts/Gilroy-Extrabold.ttf'), weight: '800' },
+      { path: require('../../assets/fonts/Gilroy-Light.ttf'), weight: '300' },
+      { path: require('../../assets/fonts/Gilroy-Regular.ttf'), weight: '400' },
+      { path: require('../../assets/fonts/Gilroy-Medium.ttf'), weight: '500' },
+      { path: require('../../assets/fonts/Gilroy-Semibold.ttf'), weight: '600' },
+      { path: require('../../assets/fonts/Gilroy-Bold.ttf'), weight: '700' },
+      { path: require('../../assets/fonts/Gilroy-Extrabold.ttf'), weight: '800' },
     ],
   },
 ];
