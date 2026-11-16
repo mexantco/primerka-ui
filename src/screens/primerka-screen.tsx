@@ -42,11 +42,7 @@ import {
 } from '@/components/primerka/look-strip-pager';
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
-import { BalanceSheet } from '@/components/primerka/balance-sheet';
-import { InviteSheet } from '@/components/primerka/invite-sheet';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
-import { SettingsSheet } from '@/components/primerka/settings-sheet';
-import { SupportSheet } from '@/components/primerka/support-sheet';
 import { showToast } from '@/components/primerka/toast';
 import { resetAccountLocalData } from '@/lib/storage';
 import { tryonModelLabel } from '@/lib/tryon-models';
@@ -135,10 +131,10 @@ export function PrimerkaScreen({
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [balanceOpen, setBalanceOpen] = useState(false);
-  const [supportOpen, setSupportOpen] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
+  /** В какой раздел открыть шит профиля (после 402 — сразу баланс). */
+  const [profileStart, setProfileStart] = useState<'menu' | 'balance' | 'invite' | 'support' | 'settings'>(
+    'menu',
+  );
   const [supportUnread, setSupportUnread] = useState(0);
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
@@ -184,10 +180,12 @@ export function PrimerkaScreen({
     };
   }, [profileOpen]);
 
-  // 402 от генерации — сервер сказал «пополните баланс», приподнимаем шит сами.
+  // 402 от генерации — сервер сказал «пополните баланс», открываем раздел
+  // баланса внутри шита профиля.
   useEffect(() => {
     if (!store.needTopup) return;
-    setBalanceOpen(true);
+    setProfileStart('balance');
+    setProfileOpen(true);
     usePrimerkaStore.setState({ needTopup: false });
   }, [store.needTopup]);
 
@@ -711,7 +709,14 @@ export function PrimerkaScreen({
                 {stageFocus !== '__original__' && lookCache[stageFocus] ? (
                   <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
                 ) : null}
-                <GlassIconBtn label="Профиль" icon="person-outline" onPress={() => setProfileOpen(true)} />
+                <GlassIconBtn
+                  label="Профиль"
+                  icon="person-outline"
+                  onPress={() => {
+                    setProfileStart('menu');
+                    setProfileOpen(true);
+                  }}
+                />
               </View>
                 </>
               ) : null}
@@ -1002,28 +1007,18 @@ export function PrimerkaScreen({
         }}
       />
     </SafeAreaView>
-      {/* Шит профиля — сосед SafeAreaView: нужен полный экран, чтобы под стеклом
-          оказался кадр примерки, а затемнение закрыло и статус-бар. */}
+      {/* Шит профиля: меню и все разделы (баланс, приглашение, поддержка,
+          настройки) внутри одного стекла. Шит сосед SafeAreaView: нужен
+          полный экран, чтобы под стеклом оказался кадр примерки. */}
       <ProfileSheet
         visible={profileOpen}
+        startSection={profileStart}
         onClose={() => setProfileOpen(false)}
         onSignOut={onSignOut}
-        onShowBalance={() => setBalanceOpen(true)}
-        onShowSupport={() => setSupportOpen(true)}
-        onShowInvite={() => setInviteOpen(true)}
-        onShowSettings={() => setSettingsOpen(true)}
         supportUnread={supportUnread}
         account={accountPhone}
-      />
-      <SettingsSheet
-        visible={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onBack={() => {
-          setSettingsOpen(false);
-          setProfileOpen(true);
-        }}
+        onUnreadChange={setSupportUnread}
         onResetData={() => {
-          setSettingsOpen(false);
           void (async () => {
             const { removed } = await resetAccountLocalData();
             usePrimerkaStore.getState().resetUserData();
@@ -1031,32 +1026,6 @@ export function PrimerkaScreen({
             showToast(`Локальные данные очищены (ключей: ${removed.length})`);
           })();
         }}
-      />
-      <BalanceSheet
-        visible={balanceOpen}
-        onClose={() => setBalanceOpen(false)}
-        onBack={() => {
-          // Возврат в профиль: из него баланс и открывали.
-          setBalanceOpen(false);
-          setProfileOpen(true);
-        }}
-      />
-      <InviteSheet
-        visible={inviteOpen}
-        onClose={() => setInviteOpen(false)}
-        onBack={() => {
-          setInviteOpen(false);
-          setProfileOpen(true);
-        }}
-      />
-      <SupportSheet
-        visible={supportOpen}
-        onClose={() => setSupportOpen(false)}
-        onBack={() => {
-          setSupportOpen(false);
-          setProfileOpen(true);
-        }}
-        onUnreadChange={setSupportUnread}
       />
     </View>
   );

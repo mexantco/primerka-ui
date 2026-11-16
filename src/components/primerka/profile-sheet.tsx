@@ -13,9 +13,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaFontFamily } from '@/theme/primerka';
+import { BalanceSection } from '@/components/primerka/profile/balance-section';
+import { InviteSection } from '@/components/primerka/profile/invite-section';
+import { SettingsSection } from '@/components/primerka/profile/settings-section';
+import { SupportSection } from '@/components/primerka/profile/support-section';
+
+type Section = 'menu' | 'balance' | 'invite' | 'support' | 'settings';
 
 type Tile = {
-  key: 'balance' | 'invite' | 'support' | 'settings' | 'about' | 'signout';
+  key: Section | 'about' | 'signout';
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
@@ -38,74 +44,86 @@ function tileRows(tiles: Tile[]): Tile[][] {
   return rows;
 }
 
+const SECTION_TITLE: Partial<Record<Section, string>> = {
+  balance: 'Баланс',
+  invite: 'Пригласить',
+  support: 'Поддержка',
+  settings: 'Настройки',
+};
+
 type Props = {
   visible: boolean;
   onClose: () => void;
   onSignOut: () => void;
   account?: string | null;
-  /** Поднять шит баланса (живёт на экране из-за стекла-подложки). */
-  onShowBalance?: () => void;
-  /** Поднять шит поддержки. */
-  onShowSupport?: () => void;
-  /** Поднять шит приглашения друга. */
-  onShowInvite?: () => void;
-  /** Поднять шит настроек (модели примерки). */
-  onShowSettings?: () => void;
+  /** Сброс локальных данных аккаунта (в разделе настроек). */
+  onResetData?: () => void;
   /** Сколько обращений с непрочитанным ответом. */
   supportUnread?: number;
+  /** Поддержка сообщила новый счётчик непрочитанных. */
+  onUnreadChange?: (count: number) => void;
+  /** Открыть сразу раздел (например баланс после 402), иначе меню. */
+  startSection?: Section;
 };
 
 /**
- * Нижний шит профиля. Стекло тех же параметров, что у кнопки
- * «Перегенерировать» (blurRadius 16, тинт 0.35, без кромки), поэтому шит
- * читается как часть того же слоя над кадром.
+ * Нижний шит профиля: меню и все его разделы в одном стекле.
+ *
+ * Баланс, приглашение, поддержка и настройки — секции внутри этого же
+ * стекла, отдельные шиты больше не поднимаются: иначе каждый переход
+ * пересоздавал слой стекла и разрывал шит.
  *
  * Живёт в разметке экрана, а не в Modal: библиотека захватывает подложку в
  * пределах своего root, а модалка — отдельный root, где под стеклом нет
- * ничего кроме затемнения. С модалкой стекло выходило мутным и не реагировало
- * на blurRadius/thickness — размывать было нечего.
- *
- * «Выход» завершает сессию, «Баланс» открывает одноимённый шит, «Настройки»
- * поднимает шит моделей примерки — «О приложении» пока заглушка.
+ * ничего кроме затемнения.
  */
 export function ProfileSheet({
   visible,
   onClose,
   onSignOut,
   account,
-  onShowBalance,
-  onShowSupport,
-  onShowInvite,
-  onShowSettings,
+  onResetData,
   supportUnread = 0,
+  onUnreadChange,
+  startSection = 'menu',
 }: Props) {
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
+  const [section, setSection] = useState<Section>(startSection);
 
   useEffect(() => {
     if (visible) {
       setMounted(true);
+      setSection(startSection);
       progress.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.exp) });
       return;
     }
     // Держим шит смонтированным, пока идёт анимация закрытия.
     progress.value = withTiming(0, { duration: 300, easing: Easing.in(Easing.cubic) }, (done) => {
-      if (done) runOnJS(setMounted)(false);
+      if (done) {
+        runOnJS(setMounted)(false);
+        runOnJS(setSection)('menu');
+      }
     });
-  }, [visible, progress]);
+  }, [visible, progress, startSection]);
 
+  // Аппаратная «назад»: сначала из раздела в меню, потом закрыть шит.
   useEffect(() => {
     if (!visible || Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (section !== 'menu') {
+        setSection('menu');
+        return true;
+      }
       onClose();
       return true;
     });
     return () => sub.remove();
-  }, [visible, onClose]);
+  }, [visible, onClose, section]);
 
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - progress.value) * 360 }],
+    transform: [{ translateY: (1 - progress.value) * 360 + 150 }],
   }));
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
 
@@ -114,7 +132,17 @@ export function ProfileSheet({
   const { tier } = getGlassCapabilities();
   const glass = tier !== 'none';
 
-  const body = (
+  const openSection = (key: Section | 'about' | 'signout') => {
+    if (key === 'signout') {
+      onClose();
+      onSignOut();
+      return;
+    }
+    if (key === 'about') return;
+    setSection(key);
+  };
+
+  const menu = (
     <View style={styles.grid}>
       {account ? (
         <Text style={styles.account}>{formatRuPhoneInput(account)}</Text>
@@ -128,36 +156,12 @@ export function ProfileSheet({
                 key={tile.key}
                 accessibilityRole="button"
                 accessibilityLabel={tile.label}
-                onPress={() => {
-                  if (danger) {
-                    onClose();
-                    onSignOut();
-                    return;
-                  }
-                  if (tile.key === 'balance' && onShowBalance) {
-                    onClose();
-                    onShowBalance();
-                    return;
-                  }
-                  if (tile.key === 'invite' && onShowInvite) {
-                    onClose();
-                    onShowInvite();
-                    return;
-                  }
-                  if (tile.key === 'support' && onShowSupport) {
-                    onClose();
-                    onShowSupport();
-                    return;
-                  }
-                  if (tile.key === 'settings' && onShowSettings) {
-                    onClose();
-                    onShowSettings();
-                    return;
-                  }
-                }}
+                onPress={() => openSection(tile.key)}
                 style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
                 <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />
-                <Text style={[styles.tileLabel, danger && styles.tileLabelDanger]}>{tile.label}</Text>
+                <Text style={[styles.tileLabel, danger && styles.tileLabelDanger]}>
+                  {tile.label}
+                </Text>
                 {tile.key === 'support' && supportUnread > 0 ? (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{supportUnread}</Text>
@@ -171,8 +175,38 @@ export function ProfileSheet({
     </View>
   );
 
+  const body = (
+    <View style={styles.body}>
+      {section !== 'menu' ? (
+        <View style={styles.header}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Назад в меню профиля"
+            onPress={() => setSection('menu')}
+            style={styles.backBtn}>
+            <Ionicons name="chevron-back" size={20} color="#fafafa" />
+            <Text style={styles.backText}>Профиль</Text>
+          </Pressable>
+          <Text style={styles.title}>{SECTION_TITLE[section]}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Закрыть"
+            onPress={onClose}
+            style={styles.closeBtn}>
+            <Ionicons name="close" size={20} color="rgba(250,250,250,0.8)" />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {section === 'menu' ? menu : null}
+      {section === 'balance' ? <BalanceSection onClose={onClose} /> : null}
+      {section === 'invite' ? <InviteSection onClose={onClose} /> : null}
+      {section === 'support' ? <SupportSection onUnreadChange={onUnreadChange} /> : null}
+      {section === 'settings' ? <SettingsSection onResetData={onResetData} /> : null}
+    </View>
+  );
+
   // Шит поднимаем над панелью навигации Android: её высота приходит в insets.bottom.
-  // Пол как в PrimerkaScreen: на Android inset иногда приходит нулевым.
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0);
   const bottomGap = { marginBottom: bottomInset + 12 };
 
@@ -189,28 +223,23 @@ export function ProfileSheet({
       <Reanimated.View style={[styles.sheetWrap, sheetStyle]}>
         {glass ? (
           <LiquidGlassView
-            // preset=''
             borderRadius={24}
-            variant='clear'
-            blurRadius={20}
+            variant="clear"
+            blurRadius={4}
             edgeReflectionStrength={1}
-            // legibilityFloor={0.5}
-            // interactive
-            tintColor="rgba(100,100,100,0.2)"
-            // refraction
-            thickness={1}
-            // specularSharpness={1}
-            saturation={1.1}
-            // brightness={0.7}
+            tintColor="rgba(50,50,50,0.5)"
+            thickness={0.1}
+            saturation={0}
             magnification={1.05}
             ior={1.8}
-            // dim={0.1}
             rim={false}
-            style={[styles.sheet, bottomGap]}>
+            style={[styles.sheet, bottomGap, { paddingBottom: 150 }]}>
             {body}
           </LiquidGlassView>
         ) : (
-          <View style={[styles.sheet, styles.sheetFallback, bottomGap]}>{body}</View>
+          <View style={[styles.sheet, styles.sheetFallback, bottomGap, { paddingBottom: 150 }]}>
+            {body}
+          </View>
         )}
       </Reanimated.View>
     </View>
@@ -234,6 +263,22 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.22)',
   },
+  body: { minHeight: 288 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  title: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#fafafa',
+  },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  backText: { fontFamily: primerkaFontFamily, fontSize: 14, color: '#fafafa' },
+  closeBtn: { padding: 6 },
   // Фиксированная высота: ряды делят её поровну, поэтому плитки ровные.
   grid: { height: 288, gap: 10 },
   row: { flex: 1, flexDirection: 'row', gap: 10 },
@@ -270,7 +315,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontFamily: primerkaFontFamily, fontSize: 12, fontWeight: '700', color: '#0b0b0e' },
+  badgeText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0b0b0e',
+  },
   tileLabel: {
     fontFamily: primerkaFontFamily,
     fontSize: 13,
