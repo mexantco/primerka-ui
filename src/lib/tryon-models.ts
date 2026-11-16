@@ -6,6 +6,7 @@ export const FALLBACK_TRYON_MODELS: TryonModelOption[] = [
   { id: 'x-ai/grok-imagine-image-2.0', label: 'Grok Imagine' },
   { id: 'qwen/qwen-image-3-pro', label: 'Qwen Image 3' },
   { id: 'bytedance-seed/seedream-5-0-pro', label: 'Seedream 5 Pro' },
+  { id: 'bytedance-seed/seedream-5-5', label: 'Seedream 5.5' },
 ];
 
 export const DEFAULT_TRYON_PRIMARY = FALLBACK_TRYON_MODELS[0].id;
