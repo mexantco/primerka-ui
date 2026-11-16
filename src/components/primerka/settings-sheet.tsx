@@ -49,8 +49,11 @@ export function SettingsSheet({ visible, onClose, onBack, onResetData }: Props) 
     });
   }, [visible, progress]);
 
+  // Шит выше 420 px: без opacity закрытая «верхушка» торчит снизу,
+  // а pointerEvents="none" делает её мёртвой для тапов.
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - progress.value) * 420 }],
+    transform: [{ translateY: (1 - progress.value) * 560 }],
+    opacity: progress.value,
   }));
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
 
