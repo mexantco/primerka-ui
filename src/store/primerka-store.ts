@@ -41,8 +41,12 @@ import {
   LS_ORIGINAL_HASH,
   LS_PERSON_HASH,
   LS_PRODUCTS,
+  LS_TRYON_ALT,
+  LS_TRYON_PRIMARY,
+  readDeviceSetting,
   readUserValue,
   removeUserValue,
+  writeDeviceSetting,
   writeUserValue,
   clearPersistedLooks,
   loadOriginalMap,
@@ -52,8 +56,15 @@ import {
   savePersistedLooks,
   type PersistedLookRow,
 } from '@/lib/storage';
+import {
+  FALLBACK_TRYON_MODELS,
+  altFromHealth,
+  primaryFromHealth,
+  tryonModelCatalog,
+  tryonModelLabel,
+} from '@/lib/tryon-models';
 import { cacheLookImage, deleteCachedLook, deleteCachedPerson, getCachedLookUri } from '@/lib/look-media';
-import type { LookCacheRow, Product, ProductCard } from '@/lib/types';
+import type { LookCacheRow, Product, ProductCard, TryonModelOption } from '@/lib/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
@@ -185,6 +196,12 @@ type PrimerkaState = {
   tryonGrokModel: string;
   tryonQwenModel: string;
   tryonSeedreamModel: string;
+  /** Каталог моделей для настроек (health.models или запасной). */
+  tryonModelCatalog: TryonModelOption[];
+  /** Основная модель генерации — выбор пользователя, по умолчанию серверный DEFAULT. */
+  tryonPrimaryModel: string;
+  /** Альтернативная: подставляется кнопкой при неудаче. По умолчанию Seedream. */
+  tryonAltModel: string;
   tryonFailComboKey: string | null;
   tryonFailKind: string | null;
   tryonMsg: string;
@@ -243,6 +260,8 @@ type PrimerkaActions = {
     bypassCache?: boolean;
     promptExtra?: string;
   }) => Promise<void>;
+  /** Сохранить выбор основной и альтернативной модели (настройки устройства). */
+  setTryonModels: (primary: string, alt: string) => Promise<void>;
   deleteCurrentLook: () => Promise<void>;
   setHoldOriginal: (active: boolean) => void;
   setExpandedCacheKey: (ck: string | null) => void;
@@ -296,6 +315,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   tryonGrokModel: 'x-ai/grok-imagine-image-2.0',
   tryonQwenModel: 'qwen/qwen-image-3-pro',
   tryonSeedreamModel: 'bytedance-seed/seedream-5-0-pro',
+  tryonModelCatalog: FALLBACK_TRYON_MODELS,
+  tryonPrimaryModel: FALLBACK_TRYON_MODELS[0].id,
+  tryonAltModel: 'bytedance-seed/seedream-5-0-pro',
   tryonFailComboKey: null,
   tryonFailKind: null,
   tryonMsg: '',
@@ -355,11 +377,25 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       }
       const health = await fetchHealth();
       const routeraiOk = !!health.routerai;
+      const catalog = tryonModelCatalog(health);
+      const [savedPrimary, savedAlt] = await Promise.all([
+        readDeviceSetting(LS_TRYON_PRIMARY),
+        readDeviceSetting(LS_TRYON_ALT),
+      ]);
+      const primary =
+        savedPrimary && catalog.some((m) => m.id === savedPrimary)
+          ? savedPrimary
+          : primaryFromHealth(health, catalog);
+      const alt =
+        savedAlt && catalog.some((m) => m.id === savedAlt) ? savedAlt : altFromHealth(health);
       set({
         apiReachable: true,
         tryonGrokModel: health.tryon_grok_model || get().tryonGrokModel,
         tryonQwenModel: health.tryon_qwen_model || get().tryonQwenModel,
         tryonSeedreamModel: health.tryon_seedream_model || get().tryonSeedreamModel,
+        tryonModelCatalog: catalog,
+        tryonPrimaryModel: primary,
+        tryonAltModel: alt,
         routeraiOk,
       });
       if (!routeraiOk) {
@@ -1156,7 +1192,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       const data = await runTryon({
         items,
         personHash: get().personHash,
-        model: opts?.model,
+        model: opts?.model ?? (get().tryonPrimaryModel || undefined),
         bypassCache: opts?.bypassCache,
         promptExtra: opts?.promptExtra,
         signal: controller.signal,
@@ -1178,6 +1214,15 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         get().syncStageFromSelection();
       }
     }
+  },
+
+  setTryonModels: async (primary, alt) => {
+    set({ tryonPrimaryModel: primary, tryonAltModel: alt });
+    await Promise.all([
+      writeDeviceSetting(LS_TRYON_PRIMARY, primary),
+      writeDeviceSetting(LS_TRYON_ALT, alt),
+    ]);
+    dbg('tryon:models', { primary, alt, label: tryonModelLabel(alt, get().tryonModelCatalog) });
   },
 
   deleteCurrentLook: async () => {

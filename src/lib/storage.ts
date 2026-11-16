@@ -10,6 +10,12 @@ export const LS_LOOKS = 'primerka_looks_v1';
 export const LS_SESSION = 'primerka_session_v1';
 /** Код приглашения из магазина или буфера: живёт до регистрации, поэтому без скоупа. */
 export const LS_PENDING_REFERRAL = 'primerka_pending_referral_v1';
+/**
+ * Выбор моделей примерки — настройка устройства, без скоупа: переживает
+ * выход и сброс локальных данных аккаунта.
+ */
+export const LS_TRYON_PRIMARY = 'primerka_tryon_primary_v1';
+export const LS_TRYON_ALT = 'primerka_tryon_alt_v1';
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /**
@@ -36,6 +42,23 @@ export async function writePendingReferral(code: string | null): Promise<void> {
     else await AsyncStorage.removeItem(LS_PENDING_REFERRAL);
   } catch {
     /* не критично: код можно ввести руками */
+  }
+}
+
+/** Настройки устройства (модели примерки): без скоупа, переживают выход. */
+export async function readDeviceSetting(key: string): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeDeviceSetting(key: string, value: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, value);
+  } catch {
+    /* не критично: выбор переопределится при следующем открытии настроек */
   }
 }
 

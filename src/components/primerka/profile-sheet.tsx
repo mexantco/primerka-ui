@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { Alert, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getGlassCapabilities, LiquidGlassView } from 'react-native-liquid-glassmorphism';
 import Reanimated, {
   Easing,
@@ -43,14 +43,14 @@ type Props = {
   onClose: () => void;
   onSignOut: () => void;
   account?: string | null;
-  /** Сброс локальных данных аккаунта: товары и фото на устройстве. */
-  onResetData?: () => void;
   /** Поднять шит баланса (живёт на экране из-за стекла-подложки). */
   onShowBalance?: () => void;
   /** Поднять шит поддержки. */
   onShowSupport?: () => void;
   /** Поднять шит приглашения друга. */
   onShowInvite?: () => void;
+  /** Поднять шит настроек (модели примерки). */
+  onShowSettings?: () => void;
   /** Сколько обращений с непрочитанным ответом. */
   supportUnread?: number;
 };
@@ -66,17 +66,17 @@ type Props = {
  * на blurRadius/thickness — размывать было нечего.
  *
  * «Выход» завершает сессию, «Баланс» открывает одноимённый шит, «Настройки»
- * сбрасывает локальные данные — «О приложении» пока заглушка.
+ * поднимает шит моделей примерки — «О приложении» пока заглушка.
  */
 export function ProfileSheet({
   visible,
   onClose,
   onSignOut,
   account,
-  onResetData,
   onShowBalance,
   onShowSupport,
   onShowInvite,
+  onShowSettings,
   supportUnread = 0,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -149,22 +149,10 @@ export function ProfileSheet({
                     onShowSupport();
                     return;
                   }
-                  if (tile.key === 'settings' && onResetData) {
-                    Alert.alert(
-                      'Сбросить данные на устройстве?',
-                      'Удалятся товары и фото этого аккаунта на телефоне. Луки останутся на сервере.',
-                      [
-                        { text: 'Отмена', style: 'cancel' },
-                        {
-                          text: 'Сбросить',
-                          style: 'destructive',
-                          onPress: () => {
-                            onClose();
-                            onResetData();
-                          },
-                        },
-                      ],
-                    );
+                  if (tile.key === 'settings' && onShowSettings) {
+                    onClose();
+                    onShowSettings();
+                    return;
                   }
                 }}
                 style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
@@ -204,13 +192,13 @@ export function ProfileSheet({
             // preset=''
             borderRadius={24}
             variant='clear'
-            blurRadius={8}
+            blurRadius={20}
             edgeReflectionStrength={1}
             // legibilityFloor={0.5}
-            interactive
+            // interactive
             tintColor="rgba(100,100,100,0.2)"
-            refraction
-            thickness={0.5}
+            // refraction
+            thickness={1}
             // specularSharpness={1}
             saturation={1.1}
             // brightness={0.7}

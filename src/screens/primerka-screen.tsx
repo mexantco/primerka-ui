@@ -45,9 +45,11 @@ import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/pro
 import { BalanceSheet } from '@/components/primerka/balance-sheet';
 import { InviteSheet } from '@/components/primerka/invite-sheet';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
+import { SettingsSheet } from '@/components/primerka/settings-sheet';
 import { SupportSheet } from '@/components/primerka/support-sheet';
 import { showToast } from '@/components/primerka/toast';
 import { resetAccountLocalData } from '@/lib/storage';
+import { tryonModelLabel } from '@/lib/tryon-models';
 import { AppBackground, AppSheetBackground } from '@/components/primerka/app-background';
 import { fetchPersons, getApiBase, listSupport, personImageUrl, resolveMediaUrl } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
@@ -111,6 +113,9 @@ export function PrimerkaScreen({
     selectProductImage,
     deleteProduct,
     runTryonRequest,
+    tryonPrimaryModel,
+    tryonAltModel,
+    tryonModelCatalog,
     deleteCurrentLook,
     setHoldOriginal,
     holdOriginalActive,
@@ -130,6 +135,7 @@ export function PrimerkaScreen({
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -678,18 +684,17 @@ export function PrimerkaScreen({
                 {tryonFailComboKey === ck && !hasCachedLook ? (
                   <>
                     <GlassBtn
-                      label="Grok"
-                      onPress={() => runTryonRequest({ model: store.tryonGrokModel, bypassCache: true })}
+                      label="Попробовать ещё раз"
+                      disabled={tryonBusy}
+                      onPress={() =>
+                        runTryonRequest({ model: tryonPrimaryModel, bypassCache: true })
+                      }
                     />
                     <GlassBtn
-                      label="Qwen"
-                      onPress={() => runTryonRequest({ model: store.tryonQwenModel, bypassCache: true })}
+                      label={`Попробовать через ${tryonModelLabel(tryonAltModel, tryonModelCatalog)}`}
+                      disabled={tryonBusy}
+                      onPress={() => runTryonRequest({ model: tryonAltModel, bypassCache: true })}
                     />
-                    <GlassBtn
-                      label="Seedream"
-                      onPress={() => runTryonRequest({ model: store.tryonSeedreamModel, bypassCache: true })}
-                    />
-                    <GlassBtn label="Ещё раз" onPress={() => runTryonRequest({ bypassCache: true })} />
                   </>
                 ) : null}
               </View>
@@ -1006,9 +1011,19 @@ export function PrimerkaScreen({
         onShowBalance={() => setBalanceOpen(true)}
         onShowSupport={() => setSupportOpen(true)}
         onShowInvite={() => setInviteOpen(true)}
+        onShowSettings={() => setSettingsOpen(true)}
         supportUnread={supportUnread}
         account={accountPhone}
+      />
+      <SettingsSheet
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onBack={() => {
+          setSettingsOpen(false);
+          setProfileOpen(true);
+        }}
         onResetData={() => {
+          setSettingsOpen(false);
           void (async () => {
             const { removed } = await resetAccountLocalData();
             usePrimerkaStore.getState().resetUserData();

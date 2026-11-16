@@ -50,12 +50,30 @@ export type TryonItemPayload = {
   label: string;
 };
 
+export type TryonModelOption = {
+  id: string;
+  label: string;
+  isDefault?: boolean;
+};
+
+/** Строка каталога с сервера (`/api/health` → `models`). */
+export type TryonModelCatalogRow = {
+  id?: string;
+  model_key: string;
+  label: string;
+  is_default?: boolean;
+};
+
 export type HealthResponse = {
   ok: boolean;
   routerai: boolean;
+  /** Основная модель генерации по умолчанию (серверный DEFAULT). */
+  tryon_model?: string;
   tryon_grok_model?: string;
   tryon_qwen_model?: string;
   tryon_seedream_model?: string;
+  /** Включённые модели каталога — из них собирается выбор в настройках. */
+  models?: TryonModelCatalogRow[];
 };
 
 export type BalancePackage = {
