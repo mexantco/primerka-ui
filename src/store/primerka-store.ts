@@ -15,12 +15,12 @@ import {
   cacheProductImage,
   deleteProductOnServer,
   getBalance,
+  lookIsCached,
   setActivePersonOnServer,
   setProductSelectedIndex,
   lookCacheImageUrl,
   resolveMediaUrl,
   personImageUrl,
-  pickBestPhoto,
   isOutOfCredits,
   resolveProduct,
   resolveProductId,
@@ -31,7 +31,7 @@ import {
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { MAX_LOOK, TRYON_FETCH_MS } from '@/lib/config';
-import { isTransientTryonError } from '@/lib/api-message';
+import { isProviderNoImageError, isTransientTryonError } from '@/lib/api-message';
 import { describeError } from '@/lib/errors';
 import { showToast } from '@/components/primerka/toast';
 import { duplicateLookSlotsWarning } from '@/lib/garment';
@@ -249,7 +249,6 @@ type PrimerkaActions = {
   resolveNewProduct: (url: string) => Promise<string | void>;
   addManualProduct: (imageUri: string, linkUrl?: string) => Promise<void>;
   syncProductsFromLooks: () => Promise<void>;
-  pickForProduct: (uid: string) => Promise<void>;
   selectProductImage: (uid: string, url: string) => void;
   /** Скопировать выбранный кадр товара к себе (маркетплейсный CDN не вечен). */
   cacheSelectedImage: (uid: string, source?: string) => Promise<void>;
@@ -314,10 +313,10 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   expandedCacheKey: null,
   tryonGrokModel: 'x-ai/grok-imagine-image-2.0',
   tryonQwenModel: 'qwen/qwen-image-3-pro',
-  tryonSeedreamModel: 'bytedance-seed/seedream-5-0-pro',
+  tryonSeedreamModel: 'bytedance-seed/seedream-5-5',
   tryonModelCatalog: FALLBACK_TRYON_MODELS,
   tryonPrimaryModel: FALLBACK_TRYON_MODELS[0].id,
-  tryonAltModel: 'bytedance-seed/seedream-5-0-pro',
+  tryonAltModel: 'bytedance-seed/seedream-5-5',
   tryonFailComboKey: null,
   tryonFailKind: null,
   tryonMsg: '',
@@ -387,7 +386,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
           ? savedPrimary
           : primaryFromHealth(health, catalog);
       const alt =
-        savedAlt && catalog.some((m) => m.id === savedAlt) ? savedAlt : altFromHealth(health);
+        savedAlt && catalog.some((m) => m.id === savedAlt) ? savedAlt : altFromHealth(health, catalog);
       set({
         apiReachable: true,
         tryonGrokModel: health.tryon_grok_model || get().tryonGrokModel,
@@ -400,7 +399,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       });
       if (!routeraiOk) {
         showToast(
-          'Нет ключа RouterAI (routerai_key.txt или ROUTERAI_API_KEY) — примерка и «Лучший кадр» не работают.',
+          'Нет ключа RouterAI (routerai_key.txt или ROUTERAI_API_KEY) — примерка не работает.',
         );
       }
     } catch {
@@ -954,11 +953,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     });
     await get().persistProducts();
     void syncProductToServer(product);
-    if (images.length > 1) {
-      await get().pickForProduct(uid);
-    } else {
-      void get().cacheSelectedImage(uid, product.selectedUrl);
-    }
+    void get().cacheSelectedImage(uid, product.selectedUrl);
     get().syncStageFromSelection();
   },
 
@@ -1024,20 +1019,6 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     get().syncStageFromSelection();
   },
 
-  pickForProduct: async (uid) => {
-    const p = get().getProduct(uid);
-    if (!p?.images?.length) return;
-    const pick = await pickBestPhoto(p.images, p.card.id);
-    const idx = Math.max(0, (pick.best_index || 1) - 1);
-    p.selectedUrl = p.images[idx];
-    p.bestIndex = pick.best_index;
-    p.pickInfo = pick.reason || '';
-    set({ products: normalizeProducts(get().products.map((x) => (x.uid === uid ? { ...p } : x))) });
-    await get().persistProducts();
-    void syncProductToServer(p);
-    void get().cacheSelectedImage(uid, p.selectedUrl);
-  },
-
   cacheSelectedImage: async (uid, source) => {
     const current = get().getProduct(uid);
     const frame = (source || current?.selectedUrl || '').trim();
@@ -1065,7 +1046,17 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     if (!current || current.selectedUrl === url) return;
     set({
       products: normalizeProducts(
-        get().products.map((p) => (p.uid === uid ? { ...p, selectedUrl: url } : p)),
+        get().products.map((p) =>
+          p.uid === uid
+            ? {
+                ...p,
+                selectedUrl: url,
+                // Старая копия относится к прошлому кадру — убираем, пока не закэшируется новый.
+                localImageUrl: undefined,
+                localImageSource: undefined,
+              }
+            : p,
+        ),
       ),
     });
     get().persistProducts();
@@ -1122,6 +1113,38 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   runTryonRequest: async (opts) => {
     const act = get().activeForLook();
     if (!act.length || !get().personOnServer) return;
+    const ck = comboKey(get().currentProductIds());
+    const bypass = !!opts?.bypassCache;
+    const model = opts?.model ?? (get().tryonPrimaryModel || undefined);
+
+    // Лоадер — только когда генерация реально пойдёт. Сначала баланс:
+    // нехватка кредитов открывает пополнение без стекла «идет примерка».
+    // Уже сохранённый лук бесплатный — его не блокируем.
+    const freeReplay = !bypass && lookHasImage(get().lookCache[ck]);
+    if (!freeReplay) {
+      try {
+        const balance = await getBalance();
+        set({ credits: balance.credits, prices: balance.price_sheet ?? get().prices });
+        const countKey = String(act.length);
+        const modelSheet = balance.model_prices?.find((row) => row.model_key === model)?.prices;
+        const price = Number((modelSheet ?? balance.price_sheet)?.[countKey] ?? 0);
+        if (price > 0 && balance.credits < price) {
+          const ph = get().personHash;
+          // На сервере лук мог остаться: повтор ничего не списывает.
+          const onServer = !bypass && ph ? await lookIsCached(ph, ck).catch(() => false) : false;
+          if (!onServer) {
+            set({ needTopup: true, tryonFailComboKey: null, tryonFailKind: null });
+            showToast('Не хватает кредитов на новую генерацию — пополните баланс');
+            return;
+          }
+        }
+      } catch {
+        // Баланс не прочитался — решение остаётся за /api/tryon.
+      }
+    }
+
+    const seq = ++tryonGen;
+    set({ tryonBusy: true, tryonFailComboKey: null, tryonMsg: '', tryonMsgKind: '' });
     const items = await Promise.all(
       act.map(async (p) => ({
         product_id: p.card.id,
@@ -1129,9 +1152,6 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         label: p.card.garment_label || 'garment',
       })),
     );
-    const ck = comboKey(get().currentProductIds());
-    const seq = ++tryonGen;
-    set({ tryonBusy: true, tryonFailComboKey: null, tryonMsg: 'Генерация…', tryonMsgKind: '' });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TRYON_FETCH_MS);
     const stillCurrent = () => seq === tryonGen;
@@ -1204,9 +1224,24 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       if (!stillCurrent()) return;
       if (isTransientTryonError(e) && (await recoverFromCache())) return;
       if (!stillCurrent()) return;
-      if (isOutOfCredits(e)) set({ needTopup: true });
+      if (isOutOfCredits(e)) {
+        set({
+          needTopup: true,
+          tryonFailComboKey: null,
+          tryonFailKind: null,
+          tryonMsg: '',
+          tryonMsgKind: '',
+        });
+        showToast(e);
+        return;
+      }
       showToast(e);
-      set({ tryonFailComboKey: ck, tryonFailKind: 'unknown', tryonMsg: '', tryonMsgKind: '' });
+      // Повтор и смена модели — только если провайдер не вернул кадр (цензура).
+      if (isProviderNoImageError(e)) {
+        set({ tryonFailComboKey: ck, tryonFailKind: 'moderation', tryonMsg: '', tryonMsgKind: '' });
+      } else {
+        set({ tryonFailComboKey: null, tryonFailKind: null, tryonMsg: '', tryonMsgKind: '' });
+      }
     } finally {
       clearTimeout(timer);
       if (stillCurrent()) {

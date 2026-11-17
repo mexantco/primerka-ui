@@ -54,6 +54,7 @@ export type TryonModelOption = {
   id: string;
   label: string;
   isDefault?: boolean;
+  isDefaultAlt?: boolean;
 };
 
 /** Строка каталога с сервера (`/api/health` → `models`). */
@@ -62,6 +63,7 @@ export type TryonModelCatalogRow = {
   model_key: string;
   label: string;
   is_default?: boolean;
+  is_default_alt?: boolean;
 };
 
 export type HealthResponse = {
@@ -72,6 +74,8 @@ export type HealthResponse = {
   tryon_grok_model?: string;
   tryon_qwen_model?: string;
   tryon_seedream_model?: string;
+  /** Альтернатива по умолчанию из админки (`models_catalog.is_default_alt`). */
+  tryon_alt_model?: string;
   /** Включённые модели каталога — из них собирается выбор в настройках. */
   models?: TryonModelCatalogRow[];
 };

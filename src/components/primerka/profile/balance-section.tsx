@@ -118,8 +118,8 @@ export function BalanceSection({ onClose }: Props) {
 
   const runMockTopup = async () => {
     const rub = Number(amount.replace(',', '.'));
-    if (!Number.isFinite(rub) || rub < 100) {
-      showToast('Введите сумму не меньше 100 ₽');
+    if (!Number.isFinite(rub) || rub < 200) {
+      showToast('Минимальное пополнение — 200 ₽');
       return;
     }
     setMockBusy(true);
@@ -269,8 +269,8 @@ export function BalanceSection({ onClose }: Props) {
                 ))}
               </View>
               <Text style={styles.hint}>
-                Тестовое пополнение: банк не участвует, деньги не списываются. 1 ₽ ≈ 0,65 кредита —
-                курс как в пакетах.
+                Тестовое пополнение: банк не участвует, деньги не списываются, кредиты
+                зачисляются сразу. Минимум 200 ₽, курс как в пакетах.
               </Text>
             </>
           ) : (
@@ -282,7 +282,7 @@ export function BalanceSection({ onClose }: Props) {
       {view === 'balance' ? (
         <Pressable
           accessibilityRole="button"
-          disabled={!canTopUp}
+          disabled={!canTopUp && !mockAllowed}
           onPress={() => setView('topup')}
           style={({ pressed }) => [
             styles.primaryBtn,
@@ -291,7 +291,7 @@ export function BalanceSection({ onClose }: Props) {
           ]}>
           <Ionicons name="add" size={18} color="#0b0b0e" />
           <Text style={styles.primaryText}>
-            {canTopUp ? 'Пополнить баланс' : 'Пополнение скоро появится'}
+            {available ? 'Пополнить баланс' : 'Тестовое пополнение'}
           </Text>
         </Pressable>
       ) : available ? null : mockAllowed ? (
@@ -305,7 +305,7 @@ export function BalanceSection({ onClose }: Props) {
           ) : (
             <>
               <Ionicons name="flash" size={18} color="#0b0b0e" />
-              <Text style={styles.primaryText}>Пополнить (тест)</Text>
+              <Text style={styles.primaryText}>Оплатить</Text>
             </>
           )}
         </Pressable>

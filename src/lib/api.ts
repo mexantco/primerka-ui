@@ -406,6 +406,15 @@ export async function deletePerson(phash: string): Promise<void> {
   await parseJson(r);
 }
 
+/** Есть ли уже готовый лук: повтор бесплатный, кредиты не нужны. */
+export async function lookIsCached(phash: string, comboKey: string): Promise<boolean> {
+  const r = await fetch(
+    apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}`),
+    authInit(),
+  );
+  return r.ok;
+}
+
 export async function deleteLook(phash: string, comboKey: string): Promise<void> {
   const r = await fetch(
     apiUrl(`/api/look-cache/${phash}/${encodeURIComponent(comboKey)}`),
@@ -430,15 +439,6 @@ export async function resolveProduct(url: string) {
     body: JSON.stringify({ url }),
   });
   return parseJson<Record<string, unknown>>(r);
-}
-
-export async function pickBestPhoto(images: string[], productId: string) {
-  const r = await fetch(apiUrl('/api/pick'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ images, product_id: productId }),
-  });
-  return parseJson<{ best_index: number; reason?: string }>(r);
 }
 
 export type UploadPart = Blob | { uri: string; name: string; type: string };

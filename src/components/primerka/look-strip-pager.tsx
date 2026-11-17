@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -124,7 +124,8 @@ export function useLookStripPager({
     });
   }, [busy, commitIndex, countSV, index, loopedSV, widthSV, x]);
 
-  return { drag: x, stripKeys, looped, onPan, onPanEnd };
+  const focusIndex = stripIndexForFocus(keys, focusKey);
+  return { drag: x, stripKeys, looped, onPan, onPanEnd, focusIndex };
 }
 
 /** Три кадра: предыдущий лук · оригинал · следующий лук (без пересборки ленты). */
@@ -216,11 +217,26 @@ export function useOrigNeighborPager({
     });
   }, [busy, commitOrig, index, loopedSV, widthSV, x]);
 
-  return { drag: x, stripKeys, looped, onPan, onPanEnd };
+  return { drag: x, stripKeys, looped, onPan, onPanEnd, focusIndex: looped ? 1 : 0 };
 }
 
-export function LookStripRow({
+/** Индексы ленты, которые видны при свайпе на один кадр, плюс петлевые копии. */
+function mountedStripIndices(count: number, focusIndex: number): number[] {
+  if (count <= 4) return Array.from({ length: count }, (_, i) => i);
+  const set = new Set<number>();
+  for (let delta = -1; delta <= 1; delta += 1) {
+    const i = focusIndex + delta;
+    if (i >= 0 && i < count) set.add(i);
+  }
+  // Петля: 0 — копия последнего реального кадра, последний — копия первого.
+  if (set.has(0)) set.add(count - 2);
+  if (set.has(count - 1)) set.add(1);
+  return [...set];
+}
+
+export const LookStripRow = memo(function LookStripRow({
   stripKeys,
+  focusIndex,
   width,
   height,
   drag,
@@ -228,6 +244,7 @@ export function LookStripRow({
   style,
 }: {
   stripKeys: string[];
+  focusIndex: number;
   width: number;
   height: number;
   drag: SharedValue<number>;
@@ -237,41 +254,46 @@ export function LookStripRow({
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: drag.value }],
   }));
+  const mounted = useMemo(
+    () => mountedStripIndices(stripKeys.length, focusIndex),
+    [stripKeys.length, focusIndex],
+  );
 
   useEffect(() => {
-    for (const key of stripKeys) {
-      if (key === '__original__') continue;
+    for (const i of mounted) {
+      const key = stripKeys[i];
+      if (!key || key === '__original__') continue;
       const uri = uriForKey(key);
       if (uri && /^https?:\/\//i.test(uri)) void Image.prefetch(uri);
     }
-  }, [stripKeys, uriForKey]);
+  }, [mounted, stripKeys, uriForKey]);
 
   return (
     <Animated.View
       style={[
         {
-          flexDirection: 'row',
           width: Math.max(stripKeys.length, 1) * width,
           height,
         },
         rowStyle,
         style,
       ]}>
-      {stripKeys.map((key, i) => {
-        const uri = uriForKey(key);
+      {mounted.map((i) => {
+        const key = stripKeys[i];
+        const uri = key ? uriForKey(key) : null;
         if (!uri) {
-          return <Animated.View key={`${key}#${i}`} style={{ width, height }} />;
+          return <Animated.View key={`${key}#${i}`} style={{ position: 'absolute', left: i * width, width, height }} />;
         }
         return (
           <Image
             key={`${key}#${i}`}
-            recyclingKey={key}
+            recyclingKey={`${key}#${i}`}
             source={{ uri }}
-            style={{ width, height }}
+            style={{ position: 'absolute', left: i * width, width, height }}
             contentFit="contain"
           />
         );
       })}
     </Animated.View>
   );
-}
+});

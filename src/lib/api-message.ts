@@ -223,3 +223,15 @@ export function isTransientTryonError(value: unknown): boolean {
   const text = toastErrorText(value).toLowerCase();
   return /timeout|timed out|timing out|gateway|504|503|прерван|не ответил|upstream/.test(text);
 }
+
+/** Провайдер принял запрос, но картинку не отдал (фильтр контента / пустой data). */
+export function isProviderNoImageError(value: unknown): boolean {
+  const text = toastErrorText(value).toLowerCase();
+  return (
+    text.includes('изображение не вернул') ||
+    text.includes('фильтр контента') ||
+    text.includes('исходящие токены = 0') ||
+    text.includes('content filter') ||
+    text.includes('moderation')
+  );
+}

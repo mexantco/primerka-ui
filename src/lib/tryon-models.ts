@@ -10,8 +10,8 @@ export const FALLBACK_TRYON_MODELS: TryonModelOption[] = [
 ];
 
 export const DEFAULT_TRYON_PRIMARY = FALLBACK_TRYON_MODELS[0].id;
-/** Альтернатива по умолчанию — Seedream: запасной путь, когда основная не вернула кадр. */
-export const DEFAULT_TRYON_ALT = 'bytedance-seed/seedream-5-0-pro';
+/** Альтернатива по умолчанию — Seedream 5.5: запасной путь, когда основная не вернула кадр. */
+export const DEFAULT_TRYON_ALT = 'bytedance-seed/seedream-5-5';
 
 /** Каталог из health; пустой или битый — берём запасной. */
 export function tryonModelCatalog(health: Pick<HealthResponse, 'models'>): TryonModelOption[] {
@@ -23,6 +23,7 @@ export function tryonModelCatalog(health: Pick<HealthResponse, 'models'>): Tryon
       id: m.model_key,
       label: (m.label || m.model_key.split('/').pop() || m.model_key).trim(),
       isDefault: !!m.is_default,
+      isDefaultAlt: !!m.is_default_alt,
     }));
   return list.length ? dedupeById(list) : FALLBACK_TRYON_MODELS;
 }
@@ -53,7 +54,11 @@ export function primaryFromHealth(health: HealthResponse, catalog: TryonModelOpt
   return def?.id ?? catalog[0]?.id ?? DEFAULT_TRYON_PRIMARY;
 }
 
-/** Id альтернативной: seedream из health, иначе дефолт. */
-export function altFromHealth(health: HealthResponse): string {
+/** Id альтернативной: `tryon_alt_model` из health (админка), иначе флаг в каталоге, иначе запас. */
+export function altFromHealth(health: HealthResponse, catalog: TryonModelOption[]): string {
+  const key = health.tryon_alt_model;
+  if (key && catalog.some((m) => m.id === key)) return key;
+  const flagged = catalog.find((m) => m.isDefaultAlt);
+  if (flagged) return flagged.id;
   return health.tryon_seedream_model || DEFAULT_TRYON_ALT;
 }

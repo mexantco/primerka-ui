@@ -8,18 +8,11 @@
     "scheme": "primerka",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "ru.primerka.ui",
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "ru.primerka.ui"
     },
     "android": {
       "package": "ru.primerka.ui",
       "usesCleartextTraffic": true,
-      "adaptiveIcon": {
-        "backgroundColor": "#2E4654",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
       "predictiveBackGestureEnabled": false,
       "intentFilters": [
         {

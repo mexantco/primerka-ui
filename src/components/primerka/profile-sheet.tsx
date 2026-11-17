@@ -1,7 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { getGlassCapabilities, LiquidGlassView } from 'react-native-liquid-glassmorphism';
 import Reanimated, {
   Easing,
   runOnJS,
@@ -11,6 +10,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FrostedSurface } from '@/components/primerka/frosted-surface';
 import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaFontFamily } from '@/theme/primerka';
 import { BalanceSection } from '@/components/primerka/profile/balance-section';
@@ -129,9 +129,6 @@ export function ProfileSheet({
 
   if (!mounted) return null;
 
-  const { tier } = getGlassCapabilities();
-  const glass = tier !== 'none';
-
   const openSection = (key: Section | 'about' | 'signout') => {
     if (key === 'signout') {
       onClose();
@@ -221,26 +218,12 @@ export function ProfileSheet({
         />
       </Reanimated.View>
       <Reanimated.View style={[styles.sheetWrap, sheetStyle]}>
-        {glass ? (
-          <LiquidGlassView
-            borderRadius={24}
-            variant="clear"
-            blurRadius={4}
-            edgeReflectionStrength={1}
-            tintColor="rgba(50,50,50,0.5)"
-            thickness={0.1}
-            saturation={0}
-            magnification={1.05}
-            ior={1.8}
-            rim={false}
-            style={[styles.sheet, bottomGap, { paddingBottom: 150 }]}>
-            {body}
-          </LiquidGlassView>
-        ) : (
-          <View style={[styles.sheet, styles.sheetFallback, bottomGap, { paddingBottom: 150 }]}>
-            {body}
-          </View>
-        )}
+        <FrostedSurface
+          borderRadius={24}
+          intensity={42}
+          style={[styles.sheet, bottomGap, { paddingBottom: 150 }]}>
+          {body}
+        </FrostedSurface>
       </Reanimated.View>
     </View>
   );
@@ -257,11 +240,6 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingHorizontal: 16,
     paddingBottom: 16,
-  },
-  sheetFallback: {
-    backgroundColor: 'rgba(24,24,27,0.78)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
   },
   body: { minHeight: 288 },
   header: {

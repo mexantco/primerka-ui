@@ -1,126 +1,69 @@
-import React, { useEffect } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
-import { LiquidGlassView } from 'react-native-liquid-glassmorphism';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  cancelAnimation,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 
-import { primerkaLayout } from '@/theme/primerka';
-
-const { width, height } = Dimensions.get('window');
-const RADIUS = 24; // половина шарика за экраном
-
-// Длина периметра: верх + право + низ + лево.
-const PERIMETER = width * 2 + height * 2;
+import { FrostedSurface } from '@/components/primerka/frosted-surface';
+import { primerkaFontFamily } from '@/theme/primerka';
 
 type Props = {
   visible: boolean;
 };
 
-/**
- * Лоадер на весь экран: стекло + белый шарик, летающий по периметру экрана.
- * Шарик позиционирован так, что его центр на границе экрана — половина за экраном.
- */
+/** Полноэкранное стекло на время примерки. Сосед BlurTargetLayer, как шит профиля. */
 export function FullscreenLoader({ visible }: Props) {
-  // Прогресс от 0 до PERIMETER (движение вдоль периметра).
-  const progress = useSharedValue(0);
+  const opacity = useSharedValue(0);
+  const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
-    if (!visible) {
-      cancelAnimation(progress);
-      progress.value = 0;
+    if (visible) {
+      setMounted(true);
+      opacity.value = 0;
+      opacity.value = withTiming(1, { duration: 500 });
       return;
     }
+    opacity.value = withTiming(0, { duration: 180 }, (done) => {
+      if (done) runOnJS(setMounted)(false);
+    });
+  }, [opacity, visible]);
 
-    // Движение по периметру: 0 → PERIMETER за 4 секунды, бесконечный повтор.
-    progress.value = withRepeat(
-      withTiming(PERIMETER, { duration: 4000 }),
-      -1, // бесконечно
-      false, // не перезапускать, а продолжать (плавный цикл)
-    );
-  }, [visible]);
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
-  const ballStyle = useAnimatedStyle(() => {
-    const p = progress.value % PERIMETER;
-
-    let x: number;
-    let y: number;
-
-    // Верхняя сторона: слева направо (y = 0, x от 0 до width)
-    if (p < width) {
-      x = p - RADIUS;
-      y = -RADIUS;
-    }
-    // Правая сторона: сверху вниз (x = width, y от 0 до height)
-    else if (p < width + height) {
-      x = width - RADIUS;
-      y = p - width - RADIUS;
-    }
-    // Нижняя сторона: справа налево (y = height, x от width до 0)
-    else if (p < width * 2 + height) {
-      x = width - (p - width - height) - RADIUS;
-      y = height - RADIUS;
-    }
-    // Левая сторона: снизу вверх (x = 0, y от height до 0)
-    else {
-      x = -RADIUS;
-      y = height - (p - width * 2 - height) - RADIUS;
-    }
-
-    return {
-      transform: [{ translateX: x }, { translateY: y }],
-    };
-  });
-
-  if (!visible) return null;
+  if (!mounted) return null;
 
   return (
-    <View style={styles.root} pointerEvents="none">
-      {/* Шарик под стеклом */}
-      <Animated.View style={[styles.ball, ballStyle]} />
-      {/* Стекло поверх шарика — упрощено до тинта без захвата фона */}
-      <LiquidGlassView
-        // Отключаем всё тяжёлое: захват фона, блюр, шейдеры.
-        // Оставляем только полупрозрачный тинт — шарик будет виден.
-        blurRadius={0}
-        rim={false}
-        specular={false}
-        thickness={0}
-        tintColor="rgba(255,255,255,0.12)"
-        // paused={true} — отключаем захват фона каждый кадр (Android)
-        paused
-        style={styles.glass}
-      />
-    </View>
+    <Animated.View style={[styles.root, fade]} pointerEvents="auto">
+      <FrostedSurface intensity={42} style={styles.fill}>
+        <View style={styles.center}>
+          <Text style={styles.label}>идет примерка</Text>
+        </View>
+      </FrostedSurface>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     ...StyleSheet.absoluteFill,
-    zIndex: 1000,
-    backgroundColor: 'transparent',
+    zIndex: 80,
+    elevation: 80,
   },
-  glass: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 0,
+  fill: { flex: 1 },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
   },
-  ball: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    width: RADIUS * 2,
-    height: RADIUS * 2,
-    borderRadius: RADIUS,
-    backgroundColor: '#ffffff',
-    shadowColor: '#ffffff',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 1,
-    shadowRadius: 16,
-    elevation: 12,
+  label: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#fafafa',
+    textAlign: 'center',
   },
 });

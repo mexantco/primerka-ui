@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -8,6 +8,7 @@ import Animated, {
   Extrapolation,
   interpolate,
   runOnJS,
+  useAnimatedProps,
   useAnimatedStyle,
   useAnimatedReaction,
   useSharedValue,
@@ -46,10 +47,13 @@ const MODE_SCROLL_X = 2;
 const MODE_SCROLL_Y = 3;
 
 type Props = {
-  /** Скрыт, когда открыта другая галерея. */
-  visible: boolean;
   onOpenChange: (open: boolean) => void;
-  onExpandVisualChange?: (expanded: boolean) => void;
+  /** Пружина разворота уже доехала — можно монтировать всю сетку. */
+  expanded: boolean;
+  /** Общий прогресс: экран прячет стекло кадра без setState. */
+  progress: SharedValue<number>;
+  /** Прогресс галереи товаров: пока она открыта, ленту луков не рисуем. */
+  conceal: SharedValue<number>;
   keys: string[];
   focusKey: string;
   uriForKey: (key: string) => string | null;
@@ -67,10 +71,11 @@ type Props = {
  * жест меняет shared values, стили пересчитываются в worklet'ах, JS в кадре
  * не участвует.
  */
-export function LooksExpandBlock({
-  visible,
+export const LooksExpandBlock = memo(function LooksExpandBlock({
   onOpenChange,
-  onExpandVisualChange,
+  expanded,
+  progress,
+  conceal,
   keys,
   focusKey,
   uriForKey,
@@ -85,13 +90,7 @@ export function LooksExpandBlock({
   const fireOpenChange = useRef((open: boolean) => {
     openChangeRef.current(open);
   }).current;
-  const expandVisualRef = useRef(onExpandVisualChange);
-  expandVisualRef.current = onExpandVisualChange;
-  const fireExpandVisual = useRef((expanded: boolean) => {
-    expandVisualRef.current?.(expanded);
-  }).current;
 
-  const progress = useSharedValue(0);
   const scrollX = useSharedValue(0);
   const scrollY = useSharedValue(0);
   const mode = useSharedValue(MODE_NONE);
@@ -101,18 +100,18 @@ export function LooksExpandBlock({
   const travel = useSharedValue(1);
   const maxX = useSharedValue(0);
   const maxY = useSharedValue(0);
+  const [stripPage, setStripPage] = useState(0);
+  const setStripPageJS = useRef((page: number) => {
+    setStripPage((prev) => (prev === page ? prev : page));
+  }).current;
 
   useAnimatedReaction(
-    () => progress.value > 0.02,
-    (expanded, prev) => {
-      if (prev === null || expanded === prev) return;
-      runOnJS(fireExpandVisual)(expanded);
+    () => (progress.value > 0.02 ? -1 : Math.round(scrollX.value / CHIP_PITCH)),
+    (page, prev) => {
+      if (page < 0 || page === prev) return;
+      runOnJS(setStripPageJS)(page);
     },
   );
-
-  useEffect(() => {
-    if (!visible) fireExpandVisual(false);
-  }, [visible, fireExpandVisual]);
 
   const cellW = useMemo(() => {
     const inner = winW - GRID_PAD * 2 - GRID_GAP * (GALLERY_COLUMNS - 1);
@@ -173,7 +172,6 @@ export function LooksExpandBlock({
               startX.value = scrollX.value + dx;
             } else if (dy < -8 && keys.length > 0) {
               mode.value = MODE_PROGRESS;
-              runOnJS(fireOpenChange)(true);
             } else {
               return;
             }
@@ -193,15 +191,20 @@ export function LooksExpandBlock({
             // иначе смотрим, какую часть пути прошли.
             const v = e.velocityY;
             const open = v > 400 ? false : v < -400 ? true : progress.value > 0.5;
-            progress.value = withSpring(open ? 1 : 0, {
-              velocity: -e.velocityY / Math.max(1, travel.value),
-              ...OPEN_SPRING,
-            });
+            progress.value = withSpring(
+              open ? 1 : 0,
+              {
+                velocity: -e.velocityY / Math.max(1, travel.value),
+                ...OPEN_SPRING,
+              },
+              (finished) => {
+                if (finished) runOnJS(fireOpenChange)(open);
+              },
+            );
             if (!open) {
               scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
               scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
             }
-            runOnJS(fireOpenChange)(open);
           } else if (mode.value === MODE_SCROLL_X) {
             scrollX.value = withDecay({
               velocity: -e.velocityX,
@@ -223,15 +226,20 @@ export function LooksExpandBlock({
     [progress, scrollX, scrollY, mode, startP, startX, startY, travel, maxX, maxY, fireOpenChange, keys.length],
   );
 
-  const blockStyle = useAnimatedStyle(() => ({
-    height: interpolate(
-      progress.value,
-      [0, 1],
-      [LOOKS_STRIP_H, Math.max(maxH, LOOKS_STRIP_H + 1)],
-      Extrapolation.CLAMP,
-    ),
-    bottom: interpolate(progress.value, [0, 1], [Math.max(bottomPad, 0), 0], Extrapolation.CLAMP),
-  }));
+  const blockStyle = useAnimatedStyle(() => {
+    const hidden = conceal.value > 0.12;
+    return {
+      height: interpolate(
+        progress.value,
+        [0, 1],
+        [LOOKS_STRIP_H, Math.max(maxH, LOOKS_STRIP_H + 1)],
+        Extrapolation.CLAMP,
+      ),
+      bottom: interpolate(progress.value, [0, 1], [Math.max(bottomPad, 0), 0], Extrapolation.CLAMP),
+      opacity: hidden ? 0 : 1,
+      display: hidden ? 'none' : 'flex',
+    };
+  });
 
   const wrapStyle = useAnimatedStyle(() => ({
     transform: [
@@ -243,13 +251,19 @@ export function LooksExpandBlock({
   const headerStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0.55, 0.9], [0, 1], Extrapolation.CLAMP),
   }));
+  const footerPointer = useAnimatedProps(() => ({
+    pointerEvents: (progress.value > 0.7 ? 'box-none' : 'none') as 'box-none' | 'none',
+  }));
 
   // Фон появляется только при развороте; в свёрнутом виде галерея прозрачная.
   const bgStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 0.12, 1], [0, 1, 1], Extrapolation.CLAMP),
   }));
 
-  if (!visible) return null;
+  const chipStart = expanded ? 0 : Math.max(0, stripPage - 2);
+  const chipEnd = expanded
+    ? keys.length
+    : Math.min(keys.length, stripPage + Math.ceil(winW / CHIP_PITCH) + 4);
 
   return (
     <Animated.View style={[styles.block, blockStyle]}>
@@ -265,32 +279,36 @@ export function LooksExpandBlock({
       <GestureDetector gesture={pan}>
         <View style={styles.fill}>
           <Animated.View style={[styles.items, wrapStyle]}>
-            {keys.map((key, i) => (
-              <FlyItem
-                key={key}
-                index={i}
-                progress={progress}
-                cellW={cellW}
-                uri={uriForKey(key)}
-                onPress={() => {
-                  if (progress.value > 0.5) onOpenLook(key);
-                  else onSelectLook(key);
-                }}
-              />
-            ))}
+            {keys.map((key, i) =>
+              i < chipStart || i >= chipEnd ? null : (
+                <FlyItem
+                  key={key}
+                  index={i}
+                  progress={progress}
+                  cellW={cellW}
+                  uri={uriForKey(key)}
+                  onPress={() => {
+                    if (progress.value > 0.5) onOpenLook(key);
+                    else onSelectLook(key);
+                  }}
+                />
+              ),
+            )}
           </Animated.View>
 
           <Animated.View
-            style={[styles.footer, headerStyle, { paddingBottom: Math.max(12, bottomPad) }]}>
+            style={[styles.footer, headerStyle, { paddingBottom: Math.max(12, bottomPad) }]}
+            animatedProps={footerPointer}>
             <Text style={styles.footerTitle}>Луки</Text>
             <Pressable
               onPress={() => {
-                progress.value = withSpring(0, OPEN_SPRING);
+                progress.value = withSpring(0, OPEN_SPRING, (finished) => {
+                  if (finished) runOnJS(fireOpenChange)(false);
+                });
                 cancelAnimation(scrollY);
                 cancelAnimation(scrollX);
                 scrollY.value = withTiming(0, { duration: SCROLL_RESET_MS });
                 scrollX.value = withTiming(0, { duration: SCROLL_RESET_MS });
-                onOpenChange(false);
               }}
               hitSlop={12}
               style={styles.closeBtn}
@@ -303,7 +321,7 @@ export function LooksExpandBlock({
       </GestureDetector>
     </Animated.View>
   );
-}
+});
 
 /** Иконка лука: летит из клетки ленты в просчитанную клетку плитки. */
 function FlyItem({

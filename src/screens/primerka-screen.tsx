@@ -8,12 +8,14 @@ import * as Sharing from 'expo-sharing';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing as ReEasing,
+  Extrapolation,
+  interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -32,7 +34,10 @@ import {
 import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BlurTargetLayer, BlurTargetProvider } from '@/components/primerka/blur-target-context';
 import { CropModal } from '@/components/primerka/crop-modal';
+import { FrostedSurface } from '@/components/primerka/frosted-surface';
+import { FullscreenLoader } from '@/components/primerka/fullscreen-loader';
 import { GlassBtn } from '@/components/primerka/glass-button';
 import { GlassIconBtn } from '@/components/primerka/glass-icon-button';
 import {
@@ -51,7 +56,7 @@ import { fetchPersons, getApiBase, listSupport, personImageUrl, resolveMediaUrl 
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
-import { productSelectedImage } from '@/lib/product-image';
+import { productDisplayImage } from '@/lib/product-image';
 import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
@@ -96,6 +101,7 @@ export function PrimerkaScreen({
     tryonMsgKind,
     tryonBusy,
     tryonFailComboKey,
+    tryonFailKind,
     expandedCacheKey,
     syncStageFromSelection,
     persistProducts,
@@ -159,10 +165,43 @@ export function PrimerkaScreen({
   const showStageGlass = !productsGalleryVisual && !looksGalleryVisual;
   const [fsOrigin, setFsOrigin] = useState<StageRect | null>(null);
   const showProductSheet = panelOpen && !fsOpen && !productsGalleryOpen;
+  /** Шторка товара / добавления или embed в галерее — убираем кнопки с кадра. */
+  const hideStageProductChrome =
+    !fsOpen && panelOpen && (!productsGalleryOpen || galleryEmbed != null);
+  /** Режим добавления: существующие товары в ленте приглушены. */
+  const dimProductsForAdd =
+    addMode && (showProductSheet || (productsGalleryOpen && galleryEmbed === 'add'));
   const sheetP = useSharedValue(showProductSheet ? 1 : 0);
+  const productsProgress = useSharedValue(0);
+  const looksProgress = useSharedValue(0);
   const stageRef = useRef<View>(null);
   /** Высота панели кнопок: из неё же считаем зону, где тап — это кнопка, а не кадр. */
   const stageOverlayH = useRef(0);
+  /** Рамка кадра в окне: стеклянные кнопки рисуем соседом BlurTarget, а не внутри. */
+  const [stageFrame, setStageFrame] = useState({ x: 0, y: 0, w: 0, h: 0 });
+
+  const syncStageChromeFrame = useCallback(() => {
+    stageRef.current?.measureInWindow((x, y, w, h) => {
+      if (w > 0 && h > 0) setStageFrame({ x, y, w, h });
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    syncStageChromeFrame();
+  }, [
+    syncStageChromeFrame,
+    productCardH,
+    productSheetBodyH,
+    showProductSheet,
+    productsGalleryOpen,
+    looksGalleryOpen,
+    productsGalleryVisual,
+    looksGalleryVisual,
+    containerW,
+    stageMin,
+    stageBox.h,
+    stageBox.w,
+  ]);
 
   // Непрочитанные ответы поддержки: цифра на плитке профиля.
   useEffect(() => {
@@ -265,6 +304,15 @@ export function PrimerkaScreen({
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: sheetP.value,
   }));
+  // Стекло кадра гаснет на UI-потоке вместе с разворотом галереи, без setState.
+  const stageChromeStyle = useAnimatedStyle(() => {
+    const covering = Math.max(productsProgress.value, looksProgress.value);
+    const hidden = covering > 0.22;
+    return {
+      opacity: hidden ? 0 : interpolate(covering, [0, 0.22], [1, 0], Extrapolation.CLAMP),
+      display: hidden ? 'none' : 'flex',
+    };
+  });
 
   const commitLookKey = useCallback(
     (key: string) => {
@@ -393,9 +441,61 @@ export function PrimerkaScreen({
   const productThumb = useCallback(
     (uid: string) => {
       const p = products.find((x) => x.uid === uid);
-      return productSelectedImage(p) || p?.images?.[0] || null;
+      return productDisplayImage(p);
     },
     [products],
+  );
+
+  const onProductOpen = useCallback(
+    (uid: string) => {
+      if (productsGalleryOpen) {
+        if (galleryEmbed === 'product' && activeUid === uid) {
+          setGalleryEmbed(null);
+          return;
+        }
+        setGalleryEmbed('product');
+        openProduct(uid, { expanded: true });
+        return;
+      }
+      openProduct(uid, { toggle: true });
+    },
+    [activeUid, galleryEmbed, openProduct, productsGalleryOpen],
+  );
+
+  const lookThumb = useCallback((key: string) => lookUri(lookCache[key]), [lookCache]);
+
+  const onSelectLook = useCallback(
+    (key: string) => {
+      const row = lookCache[key];
+      if (row) showResultRow(row, key, { selectProducts: true });
+    },
+    [lookCache, showResultRow],
+  );
+
+  const onOpenLook = useCallback(
+    (key: string) => {
+      const row = lookCache[key];
+      if (!row) return;
+      showResultRow(row, key, { selectProducts: true });
+      setLooksGalleryOpen(false);
+      looksProgress.value = 0;
+      setFsOrigin(null);
+      setFsOpen(true);
+    },
+    [lookCache, looksProgress, showResultRow],
+  );
+
+  const stageUriForKey = useCallback(
+    (key: string) => {
+      if (key === '__original__') {
+        return holdOriginalUri || resolveMediaUrl(stageImageUri) || stageImageUri;
+      }
+      if (key === stageFocus) {
+        return resolveMediaUrl(stageImageUri) || stageImageUri || lookUri(lookCache[key]);
+      }
+      return lookUri(lookCache[key]);
+    },
+    [holdOriginalUri, lookCache, stageFocus, stageImageUri],
   );
 
   const pickManualImage = useCallback(async () => {
@@ -414,6 +514,30 @@ export function PrimerkaScreen({
     setManualLink('');
     setManualImageUri(null);
   }, [setAddMode]);
+
+  const onProductAdd = useCallback(() => {
+    if (productsGalleryOpen) {
+      if (galleryEmbed === 'add') {
+        closeAddPanel();
+        setGalleryEmbed(null);
+        return;
+      }
+      setGalleryEmbed('add');
+    }
+    openAddMode();
+  }, [closeAddPanel, galleryEmbed, openAddMode, productsGalleryOpen]);
+
+  const onProductsOpenChange = useCallback(
+    (open: boolean) => {
+      setProductsGalleryOpen(open);
+      if (!open) {
+        setGalleryEmbed(null);
+        closeAddPanel();
+        closeProductPanel();
+      }
+    },
+    [closeAddPanel, closeProductPanel],
+  );
 
   const dismissProductSheet = useCallback(() => {
     closeAddPanel();
@@ -475,6 +599,51 @@ export function PrimerkaScreen({
 
   const active = products.find((p) => p.uid === activeUid);
 
+  const onResolveCard = useCallback(() => {
+    void resolveNewProduct(addUrl.trim());
+  }, [addUrl, resolveNewProduct]);
+
+  const onAddManualChrome = useCallback(async () => {
+    if (!manualImageUri) return;
+    setManualBusy(true);
+    try {
+      await addManualProduct(manualImageUri, manualLink.trim());
+      setAddManualOpen(false);
+      setManualLink('');
+      setManualImageUri(null);
+      setGalleryEmbed(null);
+    } catch (e) {
+      Alert.alert('Ошибка', describeError(e));
+    } finally {
+      setManualBusy(false);
+    }
+  }, [addManualProduct, manualImageUri, manualLink]);
+
+  const onTryOnActive = useCallback(() => {
+    if (active) void tryOnNow(active.uid);
+  }, [active, tryOnNow]);
+
+  const onToggleLookActive = useCallback(() => {
+    if (active) toggleLook(active.uid);
+  }, [active, toggleLook]);
+
+  const onDeleteActive = useCallback(() => {
+    if (!active) return;
+    deleteProduct(active.uid);
+    setGalleryEmbed(null);
+  }, [active, deleteProduct]);
+
+  const onToggleTitleActive = useCallback(() => {
+    if (active) openProduct(active.uid, { toggle: true });
+  }, [active, openProduct]);
+
+  const onSelectImageActive = useCallback(
+    (url: string) => {
+      if (active) selectProductImage(active.uid, url);
+    },
+    [active, selectProductImage],
+  );
+
   if (!hydrated) {
     return (
       <View style={styles.root}>
@@ -489,7 +658,9 @@ export function PrimerkaScreen({
   const hasLooksBar = Object.keys(lookCache).length > 0;
 
   return (
+    <BlurTargetProvider>
     <View style={styles.root}>
+      <BlurTargetLayer style={styles.blurTarget}>
       <AppBackground />
       {/* Пока открыт шит профиля, содержимое экрана выключаем из обработки касаний:
           жесты ленты и кадра идут нативным путём через gesture-handler и иначе
@@ -548,32 +719,14 @@ export function PrimerkaScreen({
               galleryDrag={galleryDrag}
               showScroll={showProductSheet}
               onPickManual={pickManualImage}
-              onResolveCard={() => resolveNewProduct(addUrl.trim())}
+              onResolveCard={onResolveCard}
               onCancelAdd={closeAddPanel}
-              onAddManual={async () => {
-                if (!manualImageUri) return;
-                setManualBusy(true);
-                try {
-                  await addManualProduct(manualImageUri, manualLink.trim());
-                  setAddManualOpen(false);
-                  setManualLink('');
-                  setManualImageUri(null);
-                  setGalleryEmbed(null);
-                } catch (e) {
-                  Alert.alert('Ошибка', describeError(e));
-                } finally {
-                  setManualBusy(false);
-                }
-              }}
-              onTryOn={() => active && tryOnNow(active.uid)}
-              onToggleLook={() => active && toggleLook(active.uid)}
-              onDelete={() => {
-                if (!active) return;
-                deleteProduct(active.uid);
-                setGalleryEmbed(null);
-              }}
-              onToggleTitle={() => active && openProduct(active.uid, { toggle: true })}
-              onSelectImage={(url) => active && selectProductImage(active.uid, url)}
+              onAddManual={onAddManualChrome}
+              onTryOn={onTryOnActive}
+              onToggleLook={onToggleLookActive}
+              onDelete={onDeleteActive}
+              onToggleTitle={onToggleTitleActive}
+              onSelectImage={onSelectImageActive}
               prices={store.prices}
               credits={store.credits}
             />
@@ -585,6 +738,7 @@ export function PrimerkaScreen({
         <View style={styles.tryonSection}>
           <View
             ref={stageRef}
+            onLayout={syncStageChromeFrame}
             style={[styles.stage, { minHeight: stageMin }]}>
             <GestureDetector gesture={stageGesture}>
               <View
@@ -598,19 +752,11 @@ export function PrimerkaScreen({
                   stageSwipe ? (
                     <LookStripRow
                       stripKeys={stagePager.stripKeys}
+                      focusIndex={stagePager.focusIndex}
                       width={stageW}
                       height={stageBox.h || stageMin}
                       drag={stagePager.drag}
-                      uriForKey={(key) => {
-                        if (key === '__original__') {
-                          return holdOriginalUri || resolveMediaUrl(stageImageUri) || stageImageUri;
-                        }
-                        // Текущий фокус — stageImageUri (с cache-bust), иначе локальный/remote из кэша.
-                        if (key === stageFocus) {
-                          return resolveMediaUrl(stageImageUri) || stageImageUri || lookUri(lookCache[key]);
-                        }
-                        return lookUri(lookCache[key]);
-                      }}
+                      uriForKey={stageUriForKey}
                     />
                   ) : (
                     <Image
@@ -636,11 +782,6 @@ export function PrimerkaScreen({
                 pointerEvents="none"
               />
             ) : null}
-            {lookSelected.length > 0 ? (
-              <View style={styles.stageBadge} pointerEvents="none">
-                <Text style={styles.comboInfo}>{lookSelected.length}/3</Text>
-              </View>
-            ) : null}
             {tryonMsg ? (
               <View style={styles.stageMsg} pointerEvents="none">
                 <Text
@@ -653,74 +794,6 @@ export function PrimerkaScreen({
                 </Text>
               </View>
             ) : null}
-            {/* Главное действие — в правом верхнем углу кадра: к результату,
-                а не к нижней панели иконок. Пока результата нет — «Примерка»
-                с радужной кромкой и вращающимся светом. */}
-            {showStageGlass && showLookAction ? (
-              <View style={styles.stageAction} pointerEvents="box-none">
-                {hasCachedLook ? (
-                  <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
-                ) : (
-                  <GlassBtn
-                    label="Примерить"
-                    iridescent
-                    disabled={tryonBusy}
-                    onPress={() => runTryonRequest()}
-                  />
-                )}
-              </View>
-            ) : null}
-            <View
-              style={styles.stageOverlay}
-              onLayout={(e) => {
-                stageOverlayH.current = e.nativeEvent.layout.height;
-              }}
-              pointerEvents="box-none">
-              {showStageGlass ? (
-                <>
-              <View style={styles.stageTextRow}>
-                {tryonFailComboKey === ck && !hasCachedLook ? (
-                  <>
-                    <GlassBtn
-                      label="Попробовать ещё раз"
-                      disabled={tryonBusy}
-                      onPress={() =>
-                        runTryonRequest({ model: tryonPrimaryModel, bypassCache: true })
-                      }
-                    />
-                    <GlassBtn
-                      label={`Попробовать через ${tryonModelLabel(tryonAltModel, tryonModelCatalog)}`}
-                      disabled={tryonBusy}
-                      onPress={() => runTryonRequest({ model: tryonAltModel, bypassCache: true })}
-                    />
-                  </>
-                ) : null}
-              </View>
-              <View style={styles.stageIcons}>
-                <GlassIconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
-                {personHash ? (
-                  <GlassIconBtn
-                    label="Оригинал"
-                    icon="images-outline"
-                    onPressIn={() => setHoldOriginal(true)}
-                    onPressOut={() => setHoldOriginal(false)}
-                  />
-                ) : null}
-                {stageFocus !== '__original__' && lookCache[stageFocus] ? (
-                  <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
-                ) : null}
-                <GlassIconBtn
-                  label="Профиль"
-                  icon="person-outline"
-                  onPress={() => {
-                    setProfileStart('menu');
-                    setProfileOpen(true);
-                  }}
-                />
-              </View>
-                </>
-              ) : null}
-            </View>
           </View>
 
           {/* Место под ленту луков: сами иконки живут в разворачивающемся блоке. */}
@@ -742,10 +815,10 @@ export function PrimerkaScreen({
       </View>
 
       <ProductsExpandBlock
-        visible={!looksGalleryOpen}
         products={products}
         lookSelected={lookSelected}
         activeUid={addMode ? null : activeUid}
+        dimAll={dimProductsForAdd}
         dimOthers={(showProductSheet && !addMode) || galleryEmbed === 'product'}
         slotOf={productSlotOf}
         uriFor={productThumb}
@@ -753,6 +826,8 @@ export function PrimerkaScreen({
         topInset={insets.top}
         bottomPad={bottomInset + 4}
         expanded={productsGalleryOpen}
+        progress={productsProgress}
+        conceal={looksProgress}
         embedAfterUid={galleryEmbed === 'add' ? null : galleryEmbed === 'product' ? activeUid : undefined}
         embed={
           productsGalleryOpen && galleryEmbed ? (
@@ -819,63 +894,25 @@ export function PrimerkaScreen({
             />
           ) : null
         }
-        onOpenProduct={(uid) => {
-          if (productsGalleryOpen) {
-            if (galleryEmbed === 'product' && activeUid === uid) {
-              setGalleryEmbed(null);
-              return;
-            }
-            setGalleryEmbed('product');
-            openProduct(uid, { expanded: true });
-            return;
-          }
-          openProduct(uid, { toggle: true });
-        }}
-        onToggleLook={(uid) => toggleLook(uid)}
-        onAddProduct={() => {
-          if (productsGalleryOpen) {
-            if (galleryEmbed === 'add') {
-              closeAddPanel();
-              setGalleryEmbed(null);
-              return;
-            }
-            setGalleryEmbed('add');
-          }
-          openAddMode();
-        }}
-        onOpenChange={(open) => {
-          setProductsGalleryOpen(open);
-          if (!open) {
-            setGalleryEmbed(null);
-            closeAddPanel();
-            closeProductPanel();
-          }
-        }}
-        onExpandVisualChange={setProductsGalleryVisual}
+        onOpenProduct={onProductOpen}
+        onToggleLook={toggleLook}
+        onAddProduct={onProductAdd}
+        onOpenChange={onProductsOpenChange}
       />
 
       {hasLooksBar ? (
         <LooksExpandBlock
-          visible={!productsGalleryOpen}
+          expanded={looksGalleryOpen}
+          progress={looksProgress}
+          conceal={productsProgress}
           onOpenChange={setLooksGalleryOpen}
-          onExpandVisualChange={setLooksGalleryVisual}
           keys={stageKeys}
           focusKey={stageFocus}
-          uriForKey={(key) => lookUri(lookCache[key])}
+          uriForKey={lookThumb}
           maxH={Math.max(240, height - insets.top)}
           bottomPad={bottomInset + 4}
-          onSelectLook={(key) => {
-            const row = lookCache[key];
-            if (row) showResultRow(row, key, { selectProducts: true });
-          }}
-          onOpenLook={(key) => {
-            const row = lookCache[key];
-            if (!row) return;
-            showResultRow(row, key, { selectProducts: true });
-            setLooksGalleryOpen(false);
-            setFsOrigin(null);
-            setFsOpen(true);
-          }}
+          onSelectLook={onSelectLook}
+          onOpenLook={onOpenLook}
         />
       ) : null}
 
@@ -902,88 +939,6 @@ export function PrimerkaScreen({
         }}
       />
 
-      <Modal visible={personPickerOpen} transparent animationType="fade">
-        <View style={styles.modalRoot}>
-          <Pressable style={styles.modalBackdrop} onPress={() => setPersonPickerOpen(false)} />
-          <View style={styles.modalPanel}>
-          <Text style={styles.modalTitle}>Выберите фото</Text>
-          <View style={styles.personGrid}>
-            {persons.map((p) => (
-              <View key={p.person_hash} style={styles.personCell}>
-                <Pressable
-                  style={[styles.personItem, p.person_hash === personHash && styles.personCurrent]}
-                  onPress={async () => {
-                    setPersonPickerOpen(false);
-                    await activatePerson(p.person_hash);
-                  }}>
-                  <Image
-                    source={{ uri: personImageUrl(p.person_hash, p.person_hash.slice(0, 8)) }}
-                    style={styles.personThumb}
-                  />
-                  <Text style={styles.personCap}>
-                    {p.cached_combos ? `${p.cached_combos} лук.` : 'без луков'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={styles.personDel}
-                  onPress={() => {
-                    const warn = p.cached_combos
-                      ? `Удалить фото и ${p.cached_combos} лук.?`
-                      : 'Удалить фото?';
-                    Alert.alert('Удаление', warn, [
-                      { text: 'Отмена', style: 'cancel' },
-                      {
-                        text: 'Удалить',
-                        style: 'destructive',
-                        onPress: async () => {
-                          await deleteSavedPerson(p.person_hash);
-                          setPersons(await fetchPersons());
-                        },
-                      },
-                    ]);
-                  }}>
-                  <Text style={styles.personDelText}>×</Text>
-                </Pressable>
-              </View>
-            ))}
-          </View>
-          <View style={styles.btnRow}>
-            <Btn fill label="Загрузить новое" onPress={pickNewPhoto} />
-            <Btn fill label="Закрыть" secondary onPress={() => setPersonPickerOpen(false)} />
-          </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={regenOpen} transparent animationType="fade">
-        <View style={styles.modalRoot}>
-          <Pressable style={styles.modalBackdrop} onPress={() => setRegenOpen(false)} />
-          <View style={styles.modalPanel}>
-          <Text style={styles.modalTitle}>Перегенерировать лук</Text>
-          <TextInput
-            style={[styles.input, { minHeight: 88 }]}
-            multiline
-            placeholder="Дополнение к промпту (англ.)"
-            placeholderTextColor={primerkaColors.placeholder}
-            value={regenExtra}
-            onChangeText={setRegenExtra}
-          />
-          <View style={styles.btnRow}>
-            <Btn
-              fill
-              label="Перегенерировать"
-              onPress={() => {
-                setRegenOpen(false);
-                runTryonRequest({ bypassCache: true, promptExtra: regenExtra });
-                setRegenExtra('');
-              }}
-            />
-            <Btn fill label="Отмена" secondary onPress={() => setRegenOpen(false)} />
-          </View>
-          </View>
-        </View>
-      </Modal>
-
       <CropModal
         visible={cropOpen}
         imageUrl={cropUrl}
@@ -1007,6 +962,170 @@ export function PrimerkaScreen({
         }}
       />
     </SafeAreaView>
+      </BlurTargetLayer>
+      {stageFrame.w > 0 ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.stageChromePortal,
+            {
+              left: stageFrame.x,
+              top: stageFrame.y,
+              width: stageFrame.w,
+              height: stageFrame.h,
+            },
+          ]}>
+          {!hideStageProductChrome ? (
+            <Reanimated.View style={[styles.stageAdd, stageChromeStyle]} pointerEvents="box-none">
+              <GlassBtn label="новый товар" onPress={onProductAdd} />
+            </Reanimated.View>
+          ) : null}
+          {showLookAction && !hideStageProductChrome ? (
+            <Reanimated.View style={[styles.stageAction, stageChromeStyle]} pointerEvents="box-none">
+              {hasCachedLook ? (
+                <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
+              ) : (
+                <GlassBtn
+                  label="Примерить"
+                  iridescent
+                  disabled={tryonBusy}
+                  onPress={() => runTryonRequest()}
+                />
+              )}
+            </Reanimated.View>
+          ) : null}
+          <View
+            style={styles.stageOverlay}
+            onLayout={(e) => {
+              stageOverlayH.current = e.nativeEvent.layout.height;
+            }}
+            pointerEvents="box-none">
+            <Reanimated.View style={stageChromeStyle} pointerEvents="box-none">
+              <View style={styles.stageTextRow}>
+                {tryonFailComboKey === ck && tryonFailKind === 'moderation' && !hasCachedLook ? (
+                  <>
+                    <GlassBtn
+                      label="Попробовать ещё раз"
+                      disabled={tryonBusy}
+                      onPress={() =>
+                        runTryonRequest({ model: tryonPrimaryModel, bypassCache: true })
+                      }
+                    />
+                    <GlassBtn
+                      label={`Попробовать через ${tryonModelLabel(tryonAltModel, tryonModelCatalog)}`}
+                      disabled={tryonBusy}
+                      onPress={() => runTryonRequest({ model: tryonAltModel, bypassCache: true })}
+                    />
+                  </>
+                ) : null}
+              </View>
+              <View style={styles.stageIcons}>
+                <GlassIconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
+                {personHash ? (
+                  <GlassIconBtn
+                    label="Оригинал"
+                    icon="images-outline"
+                    onPressIn={() => setHoldOriginal(true)}
+                    onPressOut={() => setHoldOriginal(false)}
+                  />
+                ) : null}
+                {stageFocus !== '__original__' && lookCache[stageFocus] ? (
+                  <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
+                ) : null}
+                <GlassIconBtn
+                  label="Профиль"
+                  icon="person-outline"
+                  onPress={() => {
+                    setProfileStart('menu');
+                    setProfileOpen(true);
+                  }}
+                />
+              </View>
+            </Reanimated.View>
+          </View>
+        </View>
+      ) : null}
+      <Modal visible={regenOpen} transparent animationType="fade" statusBarTranslucent>
+        <View style={styles.modalRoot}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setRegenOpen(false)} />
+          <FrostedSurface borderRadius={16} intensity={42} style={styles.modalPanel}>
+            <Text style={[styles.modalTitle, styles.modalTitleLight]}>Перегенерировать лук</Text>
+            <TextInput
+              style={[styles.input, { minHeight: 88 }]}
+              multiline
+              placeholder="Дополнение к промпту (англ.)"
+              placeholderTextColor={primerkaColors.placeholder}
+              value={regenExtra}
+              onChangeText={setRegenExtra}
+            />
+            <View style={styles.btnRow}>
+              <Btn
+                fill
+                label="Перегенерировать"
+                onPress={() => {
+                  setRegenOpen(false);
+                  runTryonRequest({ bypassCache: true, promptExtra: regenExtra });
+                  setRegenExtra('');
+                }}
+              />
+              <Btn fill label="Отмена" secondary onPress={() => setRegenOpen(false)} />
+            </View>
+          </FrostedSurface>
+        </View>
+      </Modal>
+      <Modal visible={personPickerOpen} transparent animationType="fade" statusBarTranslucent>
+        <View style={styles.modalRoot}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setPersonPickerOpen(false)} />
+          <FrostedSurface borderRadius={16} intensity={42} style={styles.modalPanel}>
+            <Text style={[styles.modalTitle, styles.modalTitleLight]}>Выберите фото</Text>
+            <View style={styles.personGrid}>
+              {persons.map((p) => (
+                <View key={p.person_hash} style={styles.personCell}>
+                  <Pressable
+                    style={[styles.personItem, p.person_hash === personHash && styles.personCurrent]}
+                    onPress={async () => {
+                      setPersonPickerOpen(false);
+                      await activatePerson(p.person_hash);
+                    }}>
+                    <Image
+                      source={{ uri: personImageUrl(p.person_hash, p.person_hash.slice(0, 8)) }}
+                      style={styles.personThumb}
+                    />
+                    <Text style={styles.personCap}>
+                      {p.cached_combos ? `${p.cached_combos} лук.` : 'без луков'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.personDel}
+                    onPress={() => {
+                      const warn = p.cached_combos
+                        ? `Удалить фото и ${p.cached_combos} лук.?`
+                        : 'Удалить фото?';
+                      Alert.alert('Удаление', warn, [
+                        { text: 'Отмена', style: 'cancel' },
+                        {
+                          text: 'Удалить',
+                          style: 'destructive',
+                          onPress: async () => {
+                            await deleteSavedPerson(p.person_hash);
+                            setPersons(await fetchPersons());
+                          },
+                        },
+                      ]);
+                    }}>
+                    <Text style={styles.personDelText}>×</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+            <View style={styles.btnRow}>
+              <Btn fill label="Загрузить новое" onPress={pickNewPhoto} />
+              <Btn fill label="Закрыть" secondary onPress={() => setPersonPickerOpen(false)} />
+            </View>
+          </FrostedSurface>
+        </View>
+      </Modal>
+      <FullscreenLoader visible={tryonBusy} />
       {/* Шит профиля: меню и все разделы (баланс, приглашение, поддержка,
           настройки) внутри одного стекла. Шит сосед SafeAreaView: нужен
           полный экран, чтобы под стеклом оказался кадр примерки. */}
@@ -1028,6 +1147,7 @@ export function PrimerkaScreen({
         }}
       />
     </View>
+    </BlurTargetProvider>
   );
 }
 
@@ -1356,6 +1476,7 @@ function StageFullscreen({
             {keys.length ? (
               <LookStripRow
                 stripKeys={strip.stripKeys}
+                focusIndex={strip.focusIndex}
                 width={width}
                 height={height}
                 drag={strip.drag}
@@ -1462,7 +1583,7 @@ function IconBtn({
   );
 }
 
-function ProductSheetFields({
+const ProductSheetFields = memo(function ProductSheetFields({
   compact,
   addMode,
   active,
@@ -1668,7 +1789,8 @@ function ProductSheetFields({
             {(active.images || []).map((url, i) => {
               const selected = url === active.selectedUrl;
               // Выбранный кадр показываем из нашей копии: CDN маркетплейса не вечен.
-              const viewUrl = selected ? productSelectedImage(active) || url : url;
+              const viewUrl =
+                selected ? productDisplayImage(active) || resolveMediaUrl(url) || url : resolveMediaUrl(url) || url;
               return (
                 <Pressable key={url} onPress={() => onSelectImage(url)}>
                   <View
@@ -1698,7 +1820,7 @@ function ProductSheetFields({
       )}
     </>
   );
-}
+});
 
 function Btn({
   label,
@@ -1743,6 +1865,12 @@ const font = { fontFamily: primerkaFontFamily };
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  blurTarget: { flex: 1 },
+  stageChromePortal: {
+    position: 'absolute',
+    zIndex: 12,
+    elevation: 12,
+  },
   safe: { flex: 1, backgroundColor: 'transparent' },
   boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   page: {
@@ -1964,20 +2092,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   placeholder: { color: primerkaColors.placeholder, fontSize: 14, ...font },
-  stageBadge: {
+  stageAdd: {
     position: 'absolute',
     top: 8,
     left: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    maxWidth: '48%',
   },
   // Главное действие в правом верхнем углу кадра результата.
   stageAction: {
     position: 'absolute',
     top: 8,
     right: 8,
+    maxWidth: '48%',
   },
   stageMsg: {
     position: 'absolute',
@@ -2020,7 +2146,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(185,28,28,0.38)',
     borderColor: 'rgba(254,202,202,0.35)',
   },
-  comboInfo: { color: '#fafafa', fontSize: 13, fontWeight: '600', ...font },
   chip: {
     backgroundColor: 'rgba(255,255,255,0.94)',
     paddingVertical: 6,
@@ -2070,6 +2195,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   modalTitle: { fontSize: 16, fontWeight: '600', marginBottom: 12, ...font },
+  modalTitleLight: { color: '#fafafa' },
   personGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   personCell: { position: 'relative', width: 88 },
   personItem: {

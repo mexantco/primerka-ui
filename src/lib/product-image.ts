@@ -1,3 +1,4 @@
+import { resolveMediaUrl } from '@/lib/api';
 import type { Product } from '@/lib/types';
 
 /**
@@ -23,4 +24,11 @@ export function productSelectedImage(p?: Product | null): string | undefined {
 /** Копия кадра уже есть и соответствует текущему выбору. */
 export function hasCachedSelection(p?: Product | null): boolean {
   return !!p?.localImageUrl && !!p.localImageSource && p.localImageSource === p.selectedUrl;
+}
+
+/** URI для <Image> в ленте и карточке: серверные пути раскрываем через resolveMediaUrl. */
+export function productDisplayImage(p?: Product | null): string | null {
+  const raw = productSelectedImage(p) || p?.images?.[0];
+  if (!raw) return null;
+  return resolveMediaUrl(raw) || raw;
 }
