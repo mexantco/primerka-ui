@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { manualOtaCheck } from '@/hooks/use-ota-updates';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaFontFamily } from '@/theme/primerka';
 
@@ -88,6 +89,15 @@ export function SettingsSection({ onResetData }: Props) {
         </Text>
         {renderList('alt', alt)}
 
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Проверить обновления"
+          onPress={() => void manualOtaCheck()}
+          style={({ pressed }) => [styles.updateBtn, pressed && styles.optionPressed]}>
+          <Ionicons name="cloud-download-outline" size={16} color="#fafafa" />
+          <Text style={styles.updateText}>Проверить обновления</Text>
+        </Pressable>
+
         {onResetData ? (
           <Pressable
             accessibilityRole="button"
@@ -165,6 +175,23 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(252,165,165,0.35)',
+  },
+  updateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  updateText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#fafafa',
   },
   dangerText: {
     fontFamily: primerkaFontFamily,

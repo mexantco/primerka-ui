@@ -20,12 +20,6 @@
     "android": {
       "package": "ru.primerka.ui",
       "usesCleartextTraffic": true,
-      "adaptiveIcon": {
-        "backgroundColor": "#00406D",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
       "predictiveBackGestureEnabled": false,
       "intentFilters": [
         {
@@ -130,6 +124,12 @@
         },
         "projectId": "4bc13df8-aedc-4e49-961c-f320df8be8e0"
       }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/4bc13df8-aedc-4e49-961c-f320df8be8e0"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }

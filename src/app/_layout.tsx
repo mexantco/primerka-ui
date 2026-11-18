@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { ToastHost } from '@/components/primerka/toast';
+import { useOtaUpdates } from '@/hooks/use-ota-updates';
 import '@/global.css';
 
 SplashScreen.preventAutoHideAsync();
@@ -39,6 +40,7 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   const [fontsReady, setFontsReady] = useState(false);
+  useOtaUpdates();
 
   useEffect(() => {
     let alive = true;
