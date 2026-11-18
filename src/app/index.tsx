@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
+import { useMinAppVersion } from '@/hooks/use-min-app-version';
 import type { AuthSession } from '@/lib/api';
 import { dbg } from '@/lib/debug-log';
 import { clearSession, loadSession, saveSession } from '@/lib/session';
@@ -8,6 +9,7 @@ import { setStorageScope } from '@/lib/storage';
 import { capturePendingReferral } from '@/lib/store-referrer';
 import { AuthScreen } from '@/screens/auth-screen';
 import { PrimerkaScreen } from '@/screens/primerka-screen';
+import { UpdateRequiredScreen } from '@/screens/update-required-screen';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
 /**
@@ -21,6 +23,7 @@ export default function Home() {
   const [session, setSession] = useState<AuthSession | null>(null);
   /** Вход пройден и данные приложения загружены — только тогда показываем экран. */
   const [entered, setEntered] = useState(false);
+  const { outdated, minVersion } = useMinAppVersion();
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +63,9 @@ export default function Home() {
   }, [entered, ready, session]);
 
   if (!ready) return <View style={{ flex: 1 }} />;
+
+  // Сборка старше версии в сторах: навигация не нужна вовсе — обновиться.
+  if (outdated) return <UpdateRequiredScreen minVersion={minVersion} />;
 
   if (!session || !entered) {
     return (

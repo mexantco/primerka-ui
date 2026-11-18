@@ -106,6 +106,8 @@ export type HealthResponse = {
   tryon_alt_model?: string;
   /** Включённые модели каталога — из них собирается выбор в настройках. */
   models?: TryonModelCatalogRow[];
+  /** Актуальная версия в сторах: ниже неё приложение просит обновиться. */
+  min_app_version?: string;
 };
 
 export type BalancePackage = {
