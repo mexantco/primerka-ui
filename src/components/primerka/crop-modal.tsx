@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { NANO_RATIOS, clamp, maxCropRect, nanoAspectValue, nearestNanoRatioId } from '@/lib/nano-crop';
+import { describeError } from '@/lib/errors';
 import { primerkaColors } from '@/theme/primerka';
 
 export type CropModalProps = {
@@ -131,7 +132,7 @@ export function CropModal({ visible, imageUrl, sourceBlob, onClose, onConfirm }:
         sourceUri: sourceShot.uri,
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось обрезать фото');
+      setError(describeError(e) || 'Не удалось обрезать фото');
     } finally {
       setBusy(false);
     }

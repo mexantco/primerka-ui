@@ -895,10 +895,10 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     }
     const phash = data?.person_hash;
     if (!phash) {
-      const message = `сервер не вернул person_hash: ${JSON.stringify(data)}`;
-      console.warn('primerka:', message);
+      // Технический дамп ответа — только в лог, в UI уходит понятная фраза.
+      console.warn('primerka: server returned no person_hash', data);
       set(previous);
-      throw new Error(message);
+      throw new Error('Сервер не принял фото. Попробуйте ещё раз.');
     }
     const sourceHash = isNew ? data.source_hash || phash : phash;
     try {

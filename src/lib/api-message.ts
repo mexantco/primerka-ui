@@ -138,6 +138,42 @@ function normalizeAbort(text: string): string | null {
   return null;
 }
 
+/**
+ * Технические коды ошибок бэкенда → фразы для человека.
+ * Коды вида phone_mismatch в тосте читаться не должны.
+ */
+const ERROR_CODE_RU: Record<string, string> = {
+  phone_mismatch:
+    'Номер в мессенджере не совпадает с введённым. Подтвердите тот же номер, который указали здесь.',
+  not_found: 'Запрос на вход не найден. Введите номер снова.',
+  expired: 'Время на подтверждение истекло. Введите номер снова.',
+  failed: 'Не удалось подтвердить номер в мессенджере.',
+  pending: 'Ожидаем подтверждения в мессенджере…',
+  awaiting_contact: 'Откройте бота и подтвердите номер.',
+  rate_limited: 'Слишком часто. Попробуйте чуть позже.',
+  unauthorized: 'Сессия истекла. Войдите снова.',
+  forbidden: 'Недостаточно прав для этого действия.',
+  invalid_phone: 'Проверьте номер телефона.',
+  invalid_code: 'Неверный код приглашения.',
+  out_of_credits: 'Не хватает кредитов на новую генерацию — пополните баланс.',
+};
+
+/** snake_case / SCREAMING код без русских букв — скорее всего код, а не фраза. */
+function looksLikeErrorCode(text: string): boolean {
+  return /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/i.test(text) && !/[а-яё]/i.test(text);
+}
+
+function humanizeErrorText(text: string): string | null {
+  const t = text.trim();
+  if (!t) return null;
+  const mapped = ERROR_CODE_RU[t.toLowerCase()];
+  if (mapped) return mapped;
+  if (looksLikeErrorCode(t)) {
+    return 'Что-то пошло не так. Попробуйте ещё раз.';
+  }
+  return null;
+}
+
 function fromString(raw: string, depth: number): string | null {
   const text = raw.trim();
   if (!text) return null;
@@ -145,12 +181,18 @@ function fromString(raw: string, depth: number): string | null {
   const abort = normalizeAbort(text);
   if (abort) return abort;
 
+  const human = humanizeErrorText(text);
+  if (human) return human;
+
   const withoutHttp = text.replace(/^HTTP\s+\d+\s*:?\s*/i, '').trim();
   const withoutLabels = withoutHttp
     .replace(/^RouterAI error:\s*/i, '')
     .replace(/^Сетевая ошибка:\s*/i, '')
     .replace(/^[A-Za-z]*Error:\s*/, '')
     .trim();
+
+  const human2 = humanizeErrorText(withoutLabels);
+  if (human2) return human2;
 
   if (looksLikeHtml(withoutLabels) || looksLikeHtml(text)) {
     const html = stripHtml(text);

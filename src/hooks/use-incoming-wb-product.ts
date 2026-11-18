@@ -3,6 +3,7 @@ import { useShareIntentContext } from 'expo-share-intent';
 import { useCallback, useEffect, useRef } from 'react';
 
 import { useConfirm } from '@/components/primerka/confirm-sheet';
+import { toastErrorText } from '@/lib/api-message';
 import { extractWildberriesProductUrl } from '@/lib/wb-url';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
@@ -38,7 +39,7 @@ export function useIncomingWbProduct() {
       } catch (e) {
         confirm({
           title: 'Товар',
-          message: e instanceof Error ? e.message : String(e),
+          message: toastErrorText(e),
           buttons: [{ label: 'Понятно' }],
         });
         return false;
@@ -51,7 +52,7 @@ export function useIncomingWbProduct() {
 
   useEffect(() => {
     if (error) {
-      confirm({ title: 'Поделиться', message: String(error), buttons: [{ label: 'Понятно' }] });
+      confirm({ title: 'Поделиться', message: toastErrorText(error), buttons: [{ label: 'Понятно' }] });
     }
   }, [confirm, error]);
 

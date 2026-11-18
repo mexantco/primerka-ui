@@ -665,7 +665,7 @@ function PrimerkaScreenBody({
     } catch (e) {
       confirm({
         title: 'Ошибка',
-        message: e instanceof Error ? e.message : String(e),
+        message: describeError(e),
         buttons: [{ label: 'Понятно' }],
       });
     }
