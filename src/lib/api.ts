@@ -18,6 +18,8 @@ import type {
   Product,
   SavedPerson,
   TryonItemPayload,
+  ShowcaseCard,
+  ShowcasePage,
 } from '@/lib/types';
 
 /** Ошибка API со статусом: 402 — «не хватает кредитов», по нему открываем пополнение. */
@@ -132,6 +134,61 @@ export async function mockTopup(amountRub: number): Promise<TopupStatus> {
     }),
   );
   return parseJson<TopupStatus>(r);
+}
+
+export async function publishShowcase(personHash: string, comboKey: string): Promise<ShowcaseCard> {
+  const r = await fetch(
+    apiUrl('/api/showcase/publish'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person_hash: personHash, combo_key: comboKey }),
+    }),
+  );
+  return parseJson<ShowcaseCard>(r);
+}
+
+export async function unpublishShowcase(personHash: string, comboKey: string): Promise<void> {
+  const r = await fetch(
+    apiUrl('/api/showcase/unpublish'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person_hash: personHash, combo_key: comboKey }),
+    }),
+  );
+  await parseJson<{ ok: boolean }>(r);
+}
+
+export async function fetchMyShowcase(): Promise<{ id: string; person_hash: string; combo_key: string }[]> {
+  const r = await fetch(apiUrl('/api/showcase/mine'), authInit());
+  const data = await parseJson<{ items: { id: string; person_hash: string; combo_key: string }[] }>(r);
+  return data.items ?? [];
+}
+
+export async function fetchShowcase(opts: {
+  sort: 'feed' | 'popular';
+  authorId?: string;
+  cursor?: string | null;
+}): Promise<ShowcasePage> {
+  const q = new URLSearchParams({ sort: opts.sort });
+  if (opts.authorId) q.set('author_id', opts.authorId);
+  if (opts.cursor) q.set('cursor', opts.cursor);
+  const r = await fetch(apiUrl(`/api/showcase?${q.toString()}`), authInit());
+  return parseJson<ShowcasePage>(r);
+}
+
+export async function fetchShowcaseLook(id: string): Promise<ShowcaseCard> {
+  const r = await fetch(apiUrl(`/api/showcase/${encodeURIComponent(id)}`), authInit());
+  return parseJson<ShowcaseCard>(r);
+}
+
+export async function toggleShowcaseLike(id: string): Promise<{ liked: boolean; like_count: number }> {
+  const r = await fetch(
+    apiUrl(`/api/showcase/${encodeURIComponent(id)}/like`),
+    authInit({ method: 'POST' }),
+  );
+  return parseJson<{ liked: boolean; like_count: number }>(r);
 }
 
 export async function getTopup(topupId: string): Promise<TopupStatus> {
@@ -288,6 +345,16 @@ export type AuthSession = {
   referral?: { applied: boolean; bonus_credits: number; reason?: string };
 };
 
+export type AuthCompletePending = {
+  success: false;
+  status: 'pending' | 'awaiting_contact' | 'expired' | 'failed' | 'not_found';
+  error?: string;
+};
+
+export type AuthCompleteOk = AuthSession & { success: true; status: 'completed' };
+
+export type AuthCompleteResponse = AuthCompleteOk | AuthCompletePending;
+
 /**
  * Таймаут запросов входа. Без него телефон мог висеть на ожидании вечно, если
  * сервер не отвечает, а вся анимация загрузки — включая обратную — привязана
@@ -323,7 +390,7 @@ export async function authComplete(
   requestId: string,
   channel: AuthChannel,
   referralCode?: string,
-): Promise<AuthSession> {
+): Promise<AuthCompleteResponse> {
   const code = referralCode?.trim().toUpperCase();
   const r = await authFetch('/api/auth/complete', {
     method: 'POST',
@@ -334,7 +401,7 @@ export async function authComplete(
       ...(code ? { referral_code: code } : {}),
     }),
   });
-  return parseJson(r);
+  return parseJson<AuthCompleteResponse>(r);
 }
 
 /** Реферальная программа: код, ссылка, друзья и заработанные кредиты. */

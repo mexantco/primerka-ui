@@ -230,7 +230,7 @@ export function ProfileSheet({
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', zIndex: 40, elevation: 40 },
+  root: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', zIndex: 80, elevation: 24 },
   backdropWrap: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheetWrap: { width: '100%' },
   sheet: {

@@ -17,7 +17,6 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   Easing,
   Modal,
@@ -35,6 +34,13 @@ import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BlurTargetLayer, BlurTargetProvider } from '@/components/primerka/blur-target-context';
+import {
+  ConfirmHost,
+  ConfirmSheet,
+  ConfirmSheetMount,
+  useConfirm,
+  type ConfirmOptions,
+} from '@/components/primerka/confirm-sheet';
 import { CropModal } from '@/components/primerka/crop-modal';
 import { FrostedSurface } from '@/components/primerka/frosted-surface';
 import { FullscreenLoader } from '@/components/primerka/fullscreen-loader';
@@ -48,11 +54,21 @@ import {
 import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gallery';
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
+import { ShowcaseScreen } from '@/components/primerka/showcase-screen';
 import { showToast } from '@/components/primerka/toast';
 import { resetAccountLocalData } from '@/lib/storage';
 import { tryonModelLabel } from '@/lib/tryon-models';
 import { AppBackground, AppSheetBackground } from '@/components/primerka/app-background';
-import { fetchPersons, getApiBase, listSupport, personImageUrl, resolveMediaUrl } from '@/lib/api';
+import {
+  fetchMyShowcase,
+  fetchPersons,
+  getApiBase,
+  listSupport,
+  personImageUrl,
+  publishShowcase,
+  resolveMediaUrl,
+  unpublishShowcase,
+} from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
@@ -68,7 +84,22 @@ import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/prim
  */
 const STAGE_OVERLAY_PAD_TOP = 28;
 
-export function PrimerkaScreen({
+export function PrimerkaScreen(props: {
+  onSignOut: () => void;
+  accountPhone?: string | null;
+}) {
+  // ConfirmHost снаружи хуков: иначе useConfirm() берёт пустой контекст и
+  // «подтвердить» молча ничего не делает (в т.ч. публикация на выставку).
+  return (
+    <BlurTargetProvider>
+      <ConfirmHost>
+        <PrimerkaScreenBody {...props} />
+      </ConfirmHost>
+    </BlurTargetProvider>
+  );
+}
+
+function PrimerkaScreenBody({
   onSignOut,
   accountPhone,
 }: {
@@ -76,6 +107,7 @@ export function PrimerkaScreen({
   accountPhone?: string | null;
 }) {
   useIncomingWbProduct();
+  const confirm = useConfirm();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const containerW = Math.min(width, primerkaLayout.maxWidth);
@@ -137,6 +169,8 @@ export function PrimerkaScreen({
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [publishedLooks, setPublishedLooks] = useState<Set<string>>(new Set());
   /** В какой раздел открыть шит профиля (после 402 — сразу баланс). */
   const [profileStart, setProfileStart] = useState<'menu' | 'balance' | 'invite' | 'support' | 'settings'>(
     'menu',
@@ -218,6 +252,86 @@ export function PrimerkaScreen({
       alive = false;
     };
   }, [profileOpen]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchMyShowcase()
+      .then((items) => {
+        if (!alive) return;
+        setPublishedLooks(new Set(items.map((item) => `${item.person_hash}|${item.combo_key}`)));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [personHash]);
+
+  const currentLookKey =
+    personHash && stageFocus !== '__original__' && lookCache[stageFocus] ? `${personHash}|${stageFocus}` : '';
+  const currentLookPublic = currentLookKey ? publishedLooks.has(currentLookKey) : false;
+
+  const toggleShowcase = useCallback(() => {
+    if (!personHash || !currentLookKey) return;
+    const combo = stageFocus;
+    if (publishedLooks.has(currentLookKey)) {
+      void (async () => {
+        try {
+          await unpublishShowcase(personHash, combo);
+          setPublishedLooks((prev) => {
+            const next = new Set(prev);
+            next.delete(currentLookKey);
+            return next;
+          });
+          showToast('Лук снят с выставки');
+        } catch (error) {
+          showToast(error);
+        }
+      })();
+      return;
+    }
+    confirm({
+      title: 'На выставку',
+      message: 'Лук увидят другие люди. На кадре будет лицо с этого фото.',
+      buttons: [
+        { label: 'Отмена', tone: 'secondary' },
+        {
+          label: 'Опубликовать',
+          onPress: () => {
+            void (async () => {
+              try {
+                await publishShowcase(personHash, combo);
+                setPublishedLooks((prev) => new Set(prev).add(currentLookKey));
+                showToast('Лук на выставке');
+              } catch (error) {
+                showToast(error);
+              }
+            })();
+          },
+        },
+      ],
+    });
+  }, [confirm, currentLookKey, personHash, publishedLooks, stageFocus]);
+
+  const confirmDeleteCurrentLook = useCallback(
+    (afterDelete?: () => void) => {
+      if (stageFocus === '__original__' || !lookCache[stageFocus]) return;
+      confirm({
+        title: 'Удалить лук?',
+        message: 'Примерка исчезнет с этого фото. Её можно снова сгенерировать.',
+        buttons: [
+          { label: 'Отмена', tone: 'secondary' },
+          {
+            label: 'Удалить',
+            tone: 'danger',
+            onPress: () => {
+              void deleteCurrentLook().then(() => afterDelete?.());
+            },
+          },
+        ],
+      });
+    },
+    [confirm, deleteCurrentLook, lookCache, stageFocus],
+  );
 
   // 402 от генерации — сервер сказал «пополните баланс», открываем раздел
   // баланса внутри шита профиля.
@@ -549,9 +663,13 @@ export function PrimerkaScreen({
     try {
       setPersons(await fetchPersons());
     } catch (e) {
-      Alert.alert('Ошибка', e instanceof Error ? e.message : String(e));
+      confirm({
+        title: 'Ошибка',
+        message: e instanceof Error ? e.message : String(e),
+        buttons: [{ label: 'Понятно' }],
+      });
     }
-  }, []);
+  }, [confirm]);
 
   const pickNewPhoto = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -588,7 +706,11 @@ export function PrimerkaScreen({
       }
     }
     if (!url) {
-      Alert.alert('Ошибка', 'Не удалось загрузить исходник текущего фото');
+      confirm({
+        title: 'Ошибка',
+        message: 'Не удалось загрузить исходник текущего фото',
+        buttons: [{ label: 'Понятно' }],
+      });
       return;
     }
     setCropIsNew(false);
@@ -613,11 +735,11 @@ export function PrimerkaScreen({
       setManualImageUri(null);
       setGalleryEmbed(null);
     } catch (e) {
-      Alert.alert('Ошибка', describeError(e));
+      confirm({ title: 'Ошибка', message: describeError(e), buttons: [{ label: 'Понятно' }] });
     } finally {
       setManualBusy(false);
     }
-  }, [addManualProduct, manualImageUri, manualLink]);
+  }, [addManualProduct, confirm, manualImageUri, manualLink]);
 
   const onTryOnActive = useCallback(() => {
     if (active) void tryOnNow(active.uid);
@@ -658,7 +780,6 @@ export function PrimerkaScreen({
   const hasLooksBar = Object.keys(lookCache).length > 0;
 
   return (
-    <BlurTargetProvider>
     <View style={styles.root}>
       <BlurTargetLayer style={styles.blurTarget}>
       <AppBackground />
@@ -873,7 +994,7 @@ export function PrimerkaScreen({
                   if (uid) openProduct(uid, { expanded: true });
                   setGalleryEmbed('product');
                 } catch (e) {
-                  Alert.alert('Ошибка', describeError(e));
+                  confirm({ title: 'Ошибка', message: describeError(e), buttons: [{ label: 'Понятно' }] });
                 } finally {
                   setManualBusy(false);
                 }
@@ -928,10 +1049,7 @@ export function PrimerkaScreen({
         lookCache={lookCache}
         holdUri={holdOriginalUri}
         onHoldOriginal={setHoldOriginal}
-        onDeleteLook={() => {
-          deleteCurrentLook();
-          setFsOpen(false);
-        }}
+        onDeleteLook={() => confirmDeleteCurrentLook(() => setFsOpen(false))}
         onClose={() => setFsOpen(false)}
         onCommitLook={(key) => {
           const row = lookCache[key];
@@ -957,13 +1075,13 @@ export function PrimerkaScreen({
             });
           } catch (e) {
             console.warn('primerka: crop confirm failed', e);
-            Alert.alert('Ошибка', describeError(e));
+            confirm({ title: 'Ошибка', message: describeError(e), buttons: [{ label: 'Понятно' }] });
           }
         }}
       />
     </SafeAreaView>
       </BlurTargetLayer>
-      {stageFrame.w > 0 ? (
+      {stageFrame.w > 0 && !profileOpen && !showcaseOpen ? (
         <View
           pointerEvents="box-none"
           style={[
@@ -1020,7 +1138,7 @@ export function PrimerkaScreen({
                 ) : null}
               </View>
               <View style={styles.stageIcons}>
-                <GlassIconBtn label="Выбрать фото" icon="camera-outline" onPress={openPicker} />
+                <GlassIconBtn label="Выбрать фото" icon="camera-outline" plus onPress={openPicker} />
                 {personHash ? (
                   <GlassIconBtn
                     label="Оригинал"
@@ -1029,9 +1147,26 @@ export function PrimerkaScreen({
                     onPressOut={() => setHoldOriginal(false)}
                   />
                 ) : null}
-                {stageFocus !== '__original__' && lookCache[stageFocus] ? (
-                  <GlassIconBtn label="Удалить лук" icon="trash-outline" danger onPress={() => deleteCurrentLook()} />
+                {currentLookKey ? (
+                  <GlassIconBtn
+                    label={currentLookPublic ? 'Снять с выставки' : 'На выставку'}
+                    icon={currentLookPublic ? 'checkmark-circle-outline' : 'globe-outline'}
+                    onPress={() => void toggleShowcase()}
+                  />
                 ) : null}
+                {stageFocus !== '__original__' && lookCache[stageFocus] ? (
+                  <GlassIconBtn
+                    label="Удалить лук"
+                    icon="trash-outline"
+                    danger
+                    onPress={() => confirmDeleteCurrentLook()}
+                  />
+                ) : null}
+                <GlassIconBtn
+                  label="Выставка"
+                  icon="grid-outline"
+                  onPress={() => setShowcaseOpen(true)}
+                />
                 <GlassIconBtn
                   label="Профиль"
                   icon="person-outline"
@@ -1101,17 +1236,23 @@ export function PrimerkaScreen({
                       const warn = p.cached_combos
                         ? `Удалить фото и ${p.cached_combos} лук.?`
                         : 'Удалить фото?';
-                      Alert.alert('Удаление', warn, [
-                        { text: 'Отмена', style: 'cancel' },
-                        {
-                          text: 'Удалить',
-                          style: 'destructive',
-                          onPress: async () => {
-                            await deleteSavedPerson(p.person_hash);
-                            setPersons(await fetchPersons());
+                      confirm({
+                        title: 'Удаление',
+                        message: warn,
+                        buttons: [
+                          { label: 'Отмена', tone: 'secondary' },
+                          {
+                            label: 'Удалить',
+                            tone: 'danger',
+                            onPress: () => {
+                              void (async () => {
+                                await deleteSavedPerson(p.person_hash);
+                                setPersons(await fetchPersons());
+                              })();
+                            },
                           },
-                        },
-                      ]);
+                        ],
+                      });
                     }}>
                     <Text style={styles.personDelText}>×</Text>
                   </Pressable>
@@ -1126,6 +1267,13 @@ export function PrimerkaScreen({
         </View>
       </Modal>
       <FullscreenLoader visible={tryonBusy} />
+      <Modal
+        visible={showcaseOpen}
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setShowcaseOpen(false)}>
+        <ShowcaseScreen onClose={() => setShowcaseOpen(false)} />
+      </Modal>
       {/* Шит профиля: меню и все разделы (баланс, приглашение, поддержка,
           настройки) внутри одного стекла. Шит сосед SafeAreaView: нужен
           полный экран, чтобы под стеклом оказался кадр примерки. */}
@@ -1146,8 +1294,8 @@ export function PrimerkaScreen({
           })();
         }}
       />
+      <ConfirmSheetMount />
     </View>
-    </BlurTargetProvider>
   );
 }
 
@@ -1213,6 +1361,7 @@ function StageFullscreen({
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fsConfirm, setFsConfirm] = useState<ConfirmOptions | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinchScale = useSharedValue(1);
   const pinchSaved = useSharedValue(1);
@@ -1286,21 +1435,8 @@ function StageFullscreen({
 
   const closeAnimated = useCallback(() => {
     resetPinch();
-    if (!origin) {
-      onClose();
-      return;
-    }
-    const sx = origin.w / width;
-    const sy = origin.h / height;
-    const dx = origin.x + origin.w / 2 - width / 2;
-    const dy = origin.y + origin.h / 2 - height / 2;
-    Animated.parallel([
-      Animated.timing(zoomX, { toValue: sx, duration: 280, easing: fsEase, useNativeDriver: true }),
-      Animated.timing(zoomY, { toValue: sy, duration: 280, easing: fsEase, useNativeDriver: true }),
-      Animated.timing(zoomTx, { toValue: dx, duration: 280, easing: fsEase, useNativeDriver: true }),
-      Animated.timing(zoomTy, { toValue: dy, duration: 280, easing: fsEase, useNativeDriver: true }),
-    ]).start(() => onClose());
-  }, [height, onClose, origin, resetPinch, width, zoomTx, zoomTy, zoomX, zoomY]);
+    onClose();
+  }, [onClose, resetPinch]);
 
   // Общая подготовка для галереи и шеринга: источник бывает любым — файл,
   // http с сервера, data: из локального кэша, — поэтому сначала превращаем его
@@ -1335,10 +1471,12 @@ function StageFullscreen({
     try {
       const perm = await MediaLibrary.requestPermissionsAsync(true);
       if (!perm.granted) {
-        Alert.alert(
-          'Нет доступа к галерее',
-          'Разрешите приложению запись в фотоальбом в настройках устройства — иначе лук не сохранится.',
-        );
+        setFsConfirm({
+          title: 'Нет доступа к галерее',
+          message:
+            'Разрешите приложению запись в фотоальбом в настройках устройства — иначе лук не сохранится.',
+          buttons: [{ label: 'Понятно' }],
+        });
         return;
       }
       const uri = await ensureLocalFile();
@@ -1355,7 +1493,11 @@ function StageFullscreen({
       }
       showNotice('Сохранено в галерею');
     } catch (e) {
-      Alert.alert('Не удалось сохранить', describeError(e));
+      setFsConfirm({
+        title: 'Не удалось сохранить',
+        message: describeError(e),
+        buttons: [{ label: 'Понятно' }],
+      });
     } finally {
       setSaving(false);
     }
@@ -1464,7 +1606,9 @@ function StageFullscreen({
 
   return (
     <Modal visible={visible} animationType="none" statusBarTranslucent onRequestClose={closeAnimated}>
+      <BlurTargetProvider>
       <GestureHandlerRootView style={styles.fsRoot}>
+        <BlurTargetLayer style={styles.fsRoot}>
         <GestureDetector gesture={gesture}>
           <View style={styles.fsRoot}>
         <Animated.View
@@ -1498,6 +1642,7 @@ function StageFullscreen({
         </Text> */}
           </View>
         </GestureDetector>
+        </BlurTargetLayer>
         {holding && holdUri ? (
           <Image
             source={{ uri: holdUri }}
@@ -1551,7 +1696,9 @@ function StageFullscreen({
             }}
           />
         </View>
+        <ConfirmSheet options={fsConfirm} onClose={() => setFsConfirm(null)} />
       </GestureHandlerRootView>
+      </BlurTargetProvider>
     </Modal>
   );
 }

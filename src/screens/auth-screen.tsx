@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -30,6 +31,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppBackground } from '@/components/primerka/app-background';
 import { showToast } from '@/components/primerka/toast';
 import { authComplete, authStart, type AuthChannel, type AuthSession } from '@/lib/api';
+import { openMessengerDeepLink } from '@/lib/open-messenger';
 import { formatRuPhoneInput, normalizeRuPhone } from '@/lib/phone';
 import { dbg } from '@/lib/debug-log';
 import { readPendingReferral, writePendingReferral } from '@/lib/storage';
@@ -99,6 +101,15 @@ const BUD_DURATION = 640;
 const CONTENT_DELAY = BUD_DURATION;
 const ICON_DELAY_FIRST = 720;
 const ICON_DELAY_STEP = 120;
+const AUTH_POLL_MS = 2000;
+const AUTH_WAIT_MS = 300_000;
+
+function formatWaitClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const mm = Math.floor(s / 60);
+  const ss = s % 60;
+  return `${mm}:${ss.toString().padStart(2, '0')}`;
+}
 
 /**
  * Высота блока мессенджеров задана числом, а не содержимым: она участвует в
@@ -218,6 +229,11 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     };
   }, []);
   const [busy, setBusy] = useState<AuthChannel | null>(null);
+  /** До какого момента живёт запрос в боте; 0 — не ждём. */
+  const [waitExpiresAt, setWaitExpiresAt] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const waitGen = useRef(0);
+  const waitDeadlineRef = useRef(0);
   const normalized = normalizeRuPhone(phone);
 
   /**
@@ -342,30 +358,120 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
     if (normalized) phoneRef.current?.blur();
   }, [normalized]);
 
+  const finishSession = useCallback(
+    (session: Parameters<typeof onSignedIn>[0], typedInvite: string) => {
+      if (session.referral?.applied) {
+        showToast(`Код принят: +${session.referral.bonus_credits} кредитов к бесплатным примеркам`);
+        void writePendingReferral(null);
+      } else if (typedInvite) {
+        showToast(session.referral?.reason || 'Код не применился');
+      }
+      onSignedIn(session);
+    },
+    [onSignedIn],
+  );
+
+  const stopWaiting = useCallback((expired: boolean) => {
+    waitGen.current += 1;
+    waitDeadlineRef.current = 0;
+    setWaitExpiresAt(0);
+    setSecondsLeft(0);
+    setBusy(null);
+    if (expired) {
+      showToast('Время на подтверждение истекло. Введите номер снова.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!waitExpiresAt) {
+      setSecondsLeft(0);
+      return;
+    }
+    const tick = () => {
+      const left = Math.ceil((waitExpiresAt - Date.now()) / 1000);
+      if (left <= 0) {
+        setSecondsLeft(0);
+        stopWaiting(true);
+        return;
+      }
+      setSecondsLeft(left);
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [stopWaiting, waitExpiresAt]);
+
+  const pollComplete = useCallback(
+    async (requestId: string, channel: AuthChannel, referral: string | undefined, gen: number) => {
+      while (waitGen.current === gen) {
+        const deadline = waitDeadlineRef.current;
+        if (deadline > 0 && Date.now() >= deadline) {
+          return null;
+        }
+        const result = await authComplete(requestId, channel, referral);
+        if (waitGen.current !== gen) return null;
+        if (!result.success) {
+          if (result.status === 'pending' || result.status === 'awaiting_contact') {
+            await new Promise((r) => setTimeout(r, AUTH_POLL_MS));
+            continue;
+          }
+          if (result.status === 'expired') {
+            stopWaiting(true);
+            return null;
+          }
+          throw new Error(result.error || 'Не удалось подтвердить номер в мессенджере');
+        }
+        return result;
+      }
+      return null;
+    },
+    [stopWaiting],
+  );
+
   const signIn = async (channel: AuthChannel) => {
     if (!normalized || busy) return;
-    // В поле можно вставить и ссылку: код достаём из неё, а не посылаем текстом.
     const typed = inviteText.trim();
     const code = extractReferralCode(typed);
     if (typed && !code) {
       showToast('Похоже, это не ссылка и не код приглашения');
       return;
     }
+    const gen = ++waitGen.current;
     setBusy(channel);
     try {
       const started = await authStart(normalized);
-      const session = await authComplete(started.request_id, channel, code ?? undefined);
-      if (session.referral?.applied) {
-        showToast(`Код принят: +${session.referral.bonus_credits} кредитов к бесплатным примеркам`);
-        void writePendingReferral(null);
-      } else if (typed) {
-        // Человек что-то ввёл, но бонус не применился — иначе это молчаливая потеря.
-        showToast(session.referral?.reason || 'Код не применился');
+      if (waitGen.current !== gen) return;
+      if (started.mock) {
+        const session = await authComplete(started.request_id, channel, code ?? undefined);
+        if (session.success) finishSession(session, typed);
+        return;
       }
-      onSignedIn(session);
+      const deep =
+        channel === 'telegram' ? started.telegram_deep_link : started.max_deep_link;
+      if (!deep) {
+        showToast('Ссылка на бота не настроена на сервере');
+        setBusy(null);
+        return;
+      }
+      const ttlSec = started.expires_in_sec && started.expires_in_sec > 0 ? started.expires_in_sec : AUTH_WAIT_MS / 1000;
+      const until = Date.now() + ttlSec * 1000;
+      waitDeadlineRef.current = until;
+      setWaitExpiresAt(until);
+      setSecondsLeft(Math.ceil(ttlSec));
+      try {
+        await openMessengerDeepLink(deep, channel);
+      } catch {
+        showToast(`Не удалось открыть ${channel === 'telegram' ? 'Telegram' : 'MAX'}. Установите приложение.`);
+      }
+
+      const session = await pollComplete(started.request_id, channel, code ?? undefined, gen);
+      if (waitGen.current !== gen || !session) return;
+      setWaitExpiresAt(0);
+      finishSession(session, typed);
     } catch (error) {
+      if (waitGen.current !== gen) return;
       showToast(error);
-    } finally {
+      setWaitExpiresAt(0);
       setBusy(null);
     }
   };
@@ -548,7 +654,7 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
               style={messengersContentFade}
               pointerEvents={loading ? 'none' : 'auto'}>
               <Reanimated.View style={hintStyle}>
-                <Text style={styles.hint}>Подтвердить номер</Text>
+                <Text style={styles.hint}>Подтвердите номер в боте</Text>
               </Reanimated.View>
               <View style={styles.rowTiles}>
                 <Reanimated.View style={[styles.tileWrap, iconFirstStyle]}>
@@ -574,11 +680,14 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
                     accessibilityRole="button"
                     accessibilityLabel="Войти через MAX">
                     {busy === 'max' ? (
-                      <ActivityIndicator color={primerkaColors.text} />
+                      <ActivityIndicator color="#6E1AFF" />
                     ) : (
-                      <View style={styles.maxMark}>
-                        <Text style={styles.maxMarkText}>M</Text>
-                      </View>
+                      <Image
+                        source={require('@/assets/images/max-logo.png')}
+                        style={styles.maxIcon}
+                        contentFit="contain"
+                        accessibilityIgnoresInvertColors
+                      />
                     )}
                     <Text style={styles.messengerLabel}>MAX</Text>
                   </Pressable>
@@ -619,6 +728,19 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
             {bodies}
           </View>
         )}
+        {waitExpiresAt > 0 && busy && !appLoading ? (
+          <View style={styles.waitBar}>
+            <Text style={styles.waitClock}>{formatWaitClock(secondsLeft)}</Text>
+            <Text style={styles.waitHint}>Подтвердите номер в мессенджере</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Вернуться к вводу номера"
+              onPress={() => stopWaiting(false)}
+              style={({ pressed }) => [styles.waitBack, pressed && styles.pressed]}>
+              <Text style={styles.waitBackText}>Назад к номеру</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </SafeAreaView>
     </View>
   );
@@ -689,22 +811,41 @@ const styles = StyleSheet.create({
     flex: 1,
     height: '100%',
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.5)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(17,17,17,0.08)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   pressed: { opacity: 0.72 },
   messengerLabel: { fontSize: 14, color: primerkaColors.text, ...font },
-  maxMark: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#111111',
+  maxIcon: { width: 32, height: 32, borderRadius: 8 },
+  waitBar: {
+    marginTop: 28,
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
   },
-  maxMarkText: { color: '#ffffff', fontSize: 16, fontWeight: '700', ...font },
+  waitClock: {
+    fontSize: 28,
+    fontWeight: '600',
+    color: primerkaColors.text,
+    fontVariant: ['tabular-nums'],
+    ...font,
+  },
+  waitHint: {
+    fontSize: 14,
+    color: primerkaColors.textMuted,
+    textAlign: 'center',
+    ...font,
+  },
+  waitBack: {
+    marginTop: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  waitBackText: {
+    fontSize: 15,
+    color: primerkaColors.text,
+    textDecorationLine: 'underline',
+    ...font,
+  },
 });

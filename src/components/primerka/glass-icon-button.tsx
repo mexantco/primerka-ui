@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { FrostedSurface } from '@/components/primerka/frosted-surface';
 
@@ -11,9 +11,20 @@ type Props = {
   onPressOut?: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** Маленький плюс в углу — камера «добавить фото». */
+  plus?: boolean;
 };
 
-export function GlassIconBtn({ icon, label, onPress, onPressIn, onPressOut, disabled, danger }: Props) {
+export function GlassIconBtn({
+  icon,
+  label,
+  onPress,
+  onPressIn,
+  onPressOut,
+  disabled,
+  danger,
+  plus,
+}: Props) {
   return (
     <FrostedSurface borderRadius={22} danger={danger} intensity={32} style={styles.size}>
       <Pressable
@@ -27,7 +38,14 @@ export function GlassIconBtn({ icon, label, onPress, onPressIn, onPressOut, disa
           pressed && styles.pressed,
           disabled && styles.disabled,
         ]}>
-        <Ionicons name={icon} size={22} color={danger ? '#fca5a5' : '#fafafa'} />
+        <View>
+          <Ionicons name={icon} size={22} color={danger ? '#fca5a5' : '#fafafa'} />
+          {plus ? (
+            <View style={styles.plus}>
+              <Ionicons name="add" size={11} color="#0b0b0e" />
+            </View>
+          ) : null}
+        </View>
       </Pressable>
     </FrostedSurface>
   );
@@ -38,4 +56,15 @@ const styles = StyleSheet.create({
   press: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.45 },
+  plus: {
+    position: 'absolute',
+    right: -5,
+    bottom: -3,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: '#fafafa',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

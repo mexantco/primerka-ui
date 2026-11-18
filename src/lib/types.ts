@@ -44,6 +44,34 @@ export type SavedPerson = {
   cached_combos: number;
 };
 
+export type ShowcaseProduct = {
+  product_id: string;
+  title: string;
+  url?: string;
+  image_url?: string;
+  label?: string;
+};
+
+export type ShowcaseCard = {
+  id: string;
+  author_id: string;
+  author_label: string;
+  like_count: number;
+  liked: boolean;
+  mine: boolean;
+  published_at?: string | null;
+  width: number;
+  height: number;
+  image_url: string;
+  product_count: number;
+  products?: ShowcaseProduct[];
+};
+
+export type ShowcasePage = {
+  items: ShowcaseCard[];
+  next_cursor?: string | null;
+};
+
 export type TryonItemPayload = {
   product_id: string;
   image_url: string;

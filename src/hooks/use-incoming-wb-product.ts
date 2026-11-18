@@ -1,8 +1,8 @@
 import * as Linking from 'expo-linking';
 import { useShareIntentContext } from 'expo-share-intent';
 import { useCallback, useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
 
+import { useConfirm } from '@/components/primerka/confirm-sheet';
 import { extractWildberriesProductUrl } from '@/lib/wb-url';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
@@ -11,6 +11,7 @@ export function useIncomingWbProduct() {
   const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntentContext();
   const resolveNewProduct = usePrimerkaStore((s) => s.resolveNewProduct);
   const hydrated = usePrimerkaStore((s) => s.hydrated);
+  const confirm = useConfirm();
   const busy = useRef(false);
   const lastUrl = useRef<string | null>(null);
 
@@ -19,10 +20,11 @@ export function useIncomingWbProduct() {
       const url = extractWildberriesProductUrl(raw);
       if (!url) {
         if (fromShare && raw?.trim()) {
-          Alert.alert(
-            'Не та ссылка',
-            'Сейчас из «Поделиться» принимаем только товары Wildberries (ссылка на catalog/…).',
-          );
+          confirm({
+            title: 'Не та ссылка',
+            message: 'Сейчас из «Поделиться» принимаем только товары Wildberries (ссылка на catalog/…).',
+            buttons: [{ label: 'Понятно' }],
+          });
         }
         return false;
       }
@@ -34,20 +36,24 @@ export function useIncomingWbProduct() {
         await resolveNewProduct(url);
         return true;
       } catch (e) {
-        Alert.alert('Товар', e instanceof Error ? e.message : String(e));
+        confirm({
+          title: 'Товар',
+          message: e instanceof Error ? e.message : String(e),
+          buttons: [{ label: 'Понятно' }],
+        });
         return false;
       } finally {
         busy.current = false;
       }
     },
-    [resolveNewProduct],
+    [confirm, resolveNewProduct],
   );
 
   useEffect(() => {
     if (error) {
-      Alert.alert('Поделиться', String(error));
+      confirm({ title: 'Поделиться', message: String(error), buttons: [{ label: 'Понятно' }] });
     }
-  }, [error]);
+  }, [confirm, error]);
 
   useEffect(() => {
     if (!hydrated || !hasShareIntent) return;
