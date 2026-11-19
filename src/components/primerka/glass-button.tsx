@@ -1,17 +1,35 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FrostedSurface } from '@/components/primerka/frosted-surface';
 import { primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
 type Props = {
-  label: string;
+  /** Подпись. Не нужна, если кнопка показывает иконку. */
+  label?: string;
   onPress: () => void;
   disabled?: boolean;
   /** Подсветка «Примерить» — чуть ярче кромка. */
   iridescent?: boolean;
+  /** Значок вместо подписи: когда действие ясно по картинке. */
+  image?: number;
+  /** Плюсик в углу иконки — «добавить». */
+  plus?: boolean;
+  /** Что прочитает скринридер: у иконочной кнопки подписи нет. */
+  accessibilityLabel?: string;
 };
 
-export function GlassBtn({ label, onPress, disabled, iridescent }: Props) {
+export function GlassBtn({
+  label,
+  onPress,
+  disabled,
+  iridescent,
+  image,
+  plus,
+  accessibilityLabel,
+}: Props) {
+  const a11y = accessibilityLabel ?? label ?? 'Кнопка';
   return (
     <FrostedSurface 
     borderRadius={primerkaLayout.btnRadius} 
@@ -21,15 +39,31 @@ export function GlassBtn({ label, onPress, disabled, iridescent }: Props) {
         onPress={onPress}
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={a11y}
         style={({ pressed }) => [
           styles.press,
           pressed && styles.pressed,
           disabled && styles.disabled,
         ]}>
-        <Text style={styles.text} numberOfLines={2}>
-          {label}
-        </Text>
+        {image ? (
+          <View style={styles.iconWrap}>
+            <Image
+              source={image}
+              style={styles.icon}
+              contentFit="contain"
+              accessibilityIgnoresInvertColors
+            />
+            {plus ? (
+              <View style={styles.plus}>
+                <Ionicons name="add" size={10} color="#0b0b0e" />
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          <Text style={styles.text} numberOfLines={2}>
+            {label}
+          </Text>
+        )}
       </Pressable>
     </FrostedSurface>
   );
@@ -44,6 +78,19 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.86 },
   disabled: { opacity: 0.45 },
+  iconWrap: { width: 24, height: 24 },
+  icon: { width: 24, height: 24 },
+  plus: {
+    position: 'absolute',
+    right: -6,
+    bottom: -4,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: '#fafafa',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   text: {
     fontFamily: primerkaFontFamily,
     fontSize: 14,

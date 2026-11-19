@@ -1095,7 +1095,12 @@ function PrimerkaScreenBody({
           ]}>
           {!hideStageProductChrome ? (
             <Reanimated.View style={[styles.stageAdd, stageChromeStyle]} pointerEvents="box-none">
-              <GlassBtn label="новый товар" onPress={onProductAdd} />
+              <GlassBtn
+                image={require('@/assets/images/dress-add-icon.png')}
+                plus
+                accessibilityLabel="Добавить новый товар"
+                onPress={onProductAdd}
+              />
             </Reanimated.View>
           ) : null}
           {showLookAction && !hideStageProductChrome ? (
