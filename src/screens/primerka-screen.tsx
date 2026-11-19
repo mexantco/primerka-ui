@@ -1830,7 +1830,7 @@ const ProductSheetFields = memo(function ProductSheetFields({
           <Text style={styles.detailTitle}>Новый товар</Text>
           <TextInput
             style={styles.input}
-            placeholder="Ссылка Wildberries или Lamoda"
+            placeholder="Ссылка Wildberries"
             placeholderTextColor={primerkaColors.placeholder}
             value={addUrl}
             onChangeText={setAddUrl}
