@@ -68,12 +68,13 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.86 },
   disabled: { opacity: 0.45 },
-  // У иконочной кнопки поле меньше: холст глифа 34px вместо 24, поэтому
-  // наружный размер кнопки тот же — 44 в высоту, 52 в ширину.
-  pressIcon: { paddingVertical: 5, paddingHorizontal: 9 },
+  // Кнопка с иконкой той же высоты, что и с подписью: строка Gilroy 14px
+  // (17.15) + поле 10 сверху и снизу = 37.15. Холст глифа 30px, значит поле
+  // по вертикали 3.5, а по горизонтали 6 — наружу ширина выходит 42.
+  pressIcon: { paddingVertical: 3.5, paddingHorizontal: 6 },
   // Плюс врисован в сам глиф: там он той же заливкой, что и рубашка,
   // и не может лечь на силуэт.
-  icon: { width: 34, height: 34 },
+  icon: { width: 30, height: 30 },
   text: {
     fontFamily: primerkaFontFamily,
     fontSize: 14,
