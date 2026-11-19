@@ -74,7 +74,7 @@ import { describeError } from '@/lib/errors';
 import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
 import { productDisplayImage } from '@/lib/product-image';
 import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
-import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
+import { useIncomingProduct } from '@/hooks/use-incoming-product';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
@@ -106,7 +106,7 @@ function PrimerkaScreenBody({
   onSignOut: () => void;
   accountPhone?: string | null;
 }) {
-  useIncomingWbProduct();
+  useIncomingProduct();
   const confirm = useConfirm();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();

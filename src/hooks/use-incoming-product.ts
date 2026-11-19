@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { useConfirm } from '@/components/primerka/confirm-sheet';
 import { toastErrorText } from '@/lib/api-message';
-import { extractWildberriesProductUrl } from '@/lib/wb-url';
+import { extractProductUrl } from '@/lib/product-url';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
-/** Обработка «Поделиться» из WB и открытия ссылок catalog/*. */
-export function useIncomingWbProduct() {
+/** Обработка «Поделиться» и открытия ссылок на товар (Wildberries, Lamoda). */
+export function useIncomingProduct() {
   const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntentContext();
   const resolveNewProduct = usePrimerkaStore((s) => s.resolveNewProduct);
   const hydrated = usePrimerkaStore((s) => s.hydrated);
@@ -18,12 +18,14 @@ export function useIncomingWbProduct() {
 
   const handleUrl = useCallback(
     async (raw: string | null | undefined, fromShare = false) => {
-      const url = extractWildberriesProductUrl(raw);
+      const url = extractProductUrl(raw);
       if (!url) {
         if (fromShare && raw?.trim()) {
           confirm({
             title: 'Не та ссылка',
-            message: 'Сейчас из «Поделиться» принимаем только товары Wildberries (ссылка на catalog/…).',
+            message:
+              'Принимаем ссылки на товары Wildberries (catalog/...) и Lamoda (/p/...), ' +
+              'а не на подборку. Ozon пока не поддерживаем — там фото вещи можно загрузить вручную.',
             buttons: [{ label: 'Понятно' }],
           });
         }
@@ -60,11 +62,8 @@ export function useIncomingWbProduct() {
     if (!hydrated || !hasShareIntent) return;
     const payload = shareIntent?.webUrl || shareIntent?.text || '';
     void (async () => {
-      const ok = await handleUrl(payload, true);
+      await handleUrl(payload, true);
       resetShareIntent();
-      if (!ok && !extractWildberriesProductUrl(payload) && payload.trim()) {
-        /* alert already shown */
-      }
     })();
   }, [hydrated, hasShareIntent, shareIntent, handleUrl, resetShareIntent]);
 
