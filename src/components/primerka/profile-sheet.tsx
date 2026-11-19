@@ -11,6 +11,7 @@ import Reanimated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FrostedSurface } from '@/components/primerka/frosted-surface';
+import { ShimmerIcon } from '@/components/primerka/shimmer-icon';
 import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaFontFamily } from '@/theme/primerka';
 import { BalanceSection } from '@/components/primerka/profile/balance-section';
@@ -155,7 +156,11 @@ export function ProfileSheet({
                 accessibilityLabel={tile.label}
                 onPress={() => openSection(tile.key)}
                 style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
-                <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />
+                {tile.key === 'invite' ? (
+                  <ShimmerIcon name={tile.icon} size={24} />
+                ) : (
+                  <Ionicons name={tile.icon} size={24} color={danger ? '#fca5a5' : '#fafafa'} />
+                )}
                 <Text style={[styles.tileLabel, danger && styles.tileLabelDanger]}>
                   {tile.label}
                 </Text>
