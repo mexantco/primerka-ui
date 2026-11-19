@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -54,8 +53,9 @@ export function GlassBtn({
               accessibilityIgnoresInvertColors
             />
             {plus ? (
-              <View style={styles.plus}>
-                <Ionicons name="add" size={10} color="#0b0b0e" />
+              <View style={styles.plus} pointerEvents="none">
+                <View style={styles.plusBarH} />
+                <View style={styles.plusBarV} />
               </View>
             ) : null}
           </View>
@@ -80,16 +80,31 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   iconWrap: { width: 24, height: 24 },
   icon: { width: 24, height: 24 },
+  // Плюсик — две полоски без подложки: кружок читался как отдельная кнопка.
+  // Полоски тёмные: они лежат на белой рубашке (88% площади плюса), белые
+  // слились бы с ней в невидимое пятно.
   plus: {
     position: 'absolute',
-    right: -6,
-    bottom: -4,
+    right: -7,
+    bottom: -5,
     width: 13,
     height: 13,
-    borderRadius: 7,
-    backgroundColor: '#fafafa',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  plusBarH: {
+    position: 'absolute',
+    width: 13,
+    height: 2.4,
+    borderRadius: 1.2,
+    backgroundColor: '#0b0b0e',
+  },
+  plusBarV: {
+    position: 'absolute',
+    width: 2.4,
+    height: 13,
+    borderRadius: 1.2,
+    backgroundColor: '#0b0b0e',
   },
   text: {
     fontFamily: primerkaFontFamily,
