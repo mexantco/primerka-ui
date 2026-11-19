@@ -800,10 +800,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       if (get().lookSelected.includes(uid)) return true;
       const max = get().maxItems;
       if (get().lookSelected.length >= max) {
-        set({
-          tryonMsg: `В примерке не больше ${max} ${max === 1 ? 'вещи' : 'вещей'} — снимите галочку с другой.`,
-          tryonMsgKind: 'err',
-        });
+        // Тост, а не сообщение в блоке результата: лимит — это ответ на нажатие,
+        // а не состояние примерки.
+        showToast(`Можно выбрать максимум ${max} ${max === 1 ? 'вещь' : 'вещи'} в луке`);
         return false;
       }
       const p = get().getProduct(uid);
