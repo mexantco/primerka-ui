@@ -128,6 +128,8 @@ export type Balance = {
   mock_topup?: boolean;
   /** цена каждого лука в кредитах: 1..N вещей (основная модель) */
   price_sheet?: Record<string, number>;
+  /** сколько вещей в луке разрешено: настройка админки, меняется без обновления app */
+  max_items?: number;
   /** та же цена, но по моделям: дорогая модель списывает больше */
   model_prices?: ModelPrices[];
 };

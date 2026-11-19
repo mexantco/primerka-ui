@@ -214,6 +214,9 @@ type PrimerkaState = {
   credits: number | null;
   /** Цена лука в кредитах по числу вещей (основная модель) — для подсказки перед генерацией. */
   prices: Record<string, number> | null;
+  /** Сколько вещей в луке разрешено. Приходит с балансом: это настройка админки,
+   * поэтому до ответа сервера живёт значение по умолчанию, а не своё. */
+  maxItems: number;
   /** 402 от генерации: экран сам поднимет шит пополнения. */
   needTopup: boolean;
 };
@@ -327,6 +330,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   tryonBusy: false,
   credits: null,
   prices: null,
+  maxItems: MAX_LOOK,
   needTopup: false,
 
   getProduct: (uid) => get().products.find((p) => p.uid === uid),
@@ -370,7 +374,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       // Цена и остаток: нужны, чтобы показать «спишется N кредитов» до нажатия.
       try {
         const balance = await getBalance();
-        set({ credits: balance.credits, prices: balance.price_sheet ?? null });
+        set({
+          credits: balance.credits,
+          prices: balance.price_sheet ?? null,
+          maxItems: balance.max_items ?? get().maxItems,
+        });
       } catch {
         /* без баланса экран всё равно открываем */
       }
@@ -716,7 +724,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     const uids: string[] = [];
     for (const id of ids) {
       const p = get().products.find((x) => String(x.card.id) === id);
-      if (p && uids.length < MAX_LOOK && !uids.includes(p.uid)) uids.push(p.uid);
+      if (p && uids.length < get().maxItems && !uids.includes(p.uid)) uids.push(p.uid);
     }
     if (!uids.length) return;
     // Товары лука встают в начало списка своим порядком: иначе их всё равно
@@ -790,8 +798,12 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     set({ pinPersonPreview: false });
     if (on) {
       if (get().lookSelected.includes(uid)) return true;
-      if (get().lookSelected.length >= MAX_LOOK) {
-        set({ tryonMsg: `В примерке не больше ${MAX_LOOK} вещей — снимите галочку с другой.`, tryonMsgKind: 'err' });
+      const max = get().maxItems;
+      if (get().lookSelected.length >= max) {
+        set({
+          tryonMsg: `В примерке не больше ${max} ${max === 1 ? 'вещи' : 'вещей'} — снимите галочку с другой.`,
+          tryonMsgKind: 'err',
+        });
         return false;
       }
       const p = get().getProduct(uid);
@@ -1131,7 +1143,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     if (!freeReplay) {
       try {
         const balance = await getBalance();
-        set({ credits: balance.credits, prices: balance.price_sheet ?? get().prices });
+        set({
+          credits: balance.credits,
+          prices: balance.price_sheet ?? get().prices,
+          maxItems: balance.max_items ?? get().maxItems,
+        });
         const countKey = String(act.length);
         const modelSheet = balance.model_prices?.find((row) => row.model_key === model)?.prices;
         const price = Number((modelSheet ?? balance.price_sheet)?.[countKey] ?? 0);
