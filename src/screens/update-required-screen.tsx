@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -16,13 +17,20 @@ const RUSTORE_URL = '';
 type Store = {
   key: 'play' | 'rustore';
   label: string;
-  icon: keyof typeof Ionicons.glyphMap;
+  /** Иконка: глиф Ionicons или официальный логотип в чёрном варианте. */
+  icon?: keyof typeof Ionicons.glyphMap;
+  image?: number;
   url: string;
 };
 
 const STORES: Store[] = [
   { key: 'play', label: 'Google Play', icon: 'logo-google-playstore', url: PLAY_STORE_URL },
-  { key: 'rustore', label: 'RuStore', icon: 'storefront-outline', url: RUSTORE_URL },
+  {
+    key: 'rustore',
+    label: 'RuStore',
+    image: require('@/assets/images/rustore-icon.png'),
+    url: RUSTORE_URL,
+  },
 ];
 
 type Props = {
@@ -60,7 +68,16 @@ export function UpdateRequiredScreen({ minVersion }: Props) {
                 accessibilityLabel={`Обновить в ${store.label}`}
                 onPress={() => openStore(store)}
                 style={({ pressed }) => [styles.store, pressed && styles.pressed]}>
-                <Ionicons name={store.icon} size={28} color={primerkaColors.text} />
+                {store.image ? (
+                  <Image
+                    source={store.image}
+                    style={styles.storeImage}
+                    contentFit="contain"
+                    accessibilityIgnoresInvertColors
+                  />
+                ) : store.icon ? (
+                  <Ionicons name={store.icon} size={28} color={primerkaColors.text} />
+                ) : null}
                 <Text style={styles.storeLabel}>{store.label}</Text>
               </Pressable>
             ))}
@@ -108,6 +125,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(17,17,17,0.12)',
   },
   pressed: { opacity: 0.75 },
+  storeImage: { width: 28, height: 28 },
   storeLabel: {
     fontFamily: primerkaFontFamily,
     fontSize: 13,
