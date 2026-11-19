@@ -34,7 +34,7 @@ import { MAX_LOOK, TRYON_FETCH_MS } from '@/lib/config';
 import { isProviderNoImageError, isTransientTryonError } from '@/lib/api-message';
 import { describeError } from '@/lib/errors';
 import { showToast } from '@/components/primerka/toast';
-import { duplicateLookSlotsWarning } from '@/lib/garment';
+import { duplicateLookSlotsWarning, isLikelyNonWearable } from '@/lib/garment';
 import { resolveGarmentImageUrl } from '@/lib/garment-image-url';
 import { productSelectedImage } from '@/lib/product-image';
 import {
@@ -955,6 +955,13 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     void syncProductToServer(product);
     void get().cacheSelectedImage(uid, product.selectedUrl);
     get().syncStageFromSelection();
+    // Не блокируем загрузку: корень маркетплейса может ошибаться, а человеку
+    // виднее. Но честно предупреждаем — примерка не-одежды выходит непредсказуемой.
+    if (isLikelyNonWearable(card)) {
+      showToast(
+        'Похоже, это не одежда: результат примерки может быть непредсказуемым',
+      );
+    }
   },
 
   addManualProduct: async (imageUri, linkUrl) => {

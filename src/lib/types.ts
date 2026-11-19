@@ -5,6 +5,8 @@ export type ProductCard = {
   garment_label?: string;
   garment_slot?: string;
   category?: string;
+  /** Корневой раздел маркетплейса: «Одежда», «Белье», «Электроника»… */
+  category_root?: string;
   brand?: string;
   images?: string[];
 };
