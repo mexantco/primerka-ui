@@ -1097,7 +1097,6 @@ function PrimerkaScreenBody({
             <Reanimated.View style={[styles.stageAdd, stageChromeStyle]} pointerEvents="box-none">
               <GlassBtn
                 image={require('@/assets/images/shirt-add-icon.png')}
-                plus
                 accessibilityLabel="Добавить новый товар"
                 onPress={onProductAdd}
               />

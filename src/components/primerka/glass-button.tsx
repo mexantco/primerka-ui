@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { FrostedSurface } from '@/components/primerka/frosted-surface';
 import { primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
@@ -13,8 +13,6 @@ type Props = {
   iridescent?: boolean;
   /** Значок вместо подписи: когда действие ясно по картинке. */
   image?: number;
-  /** Плюсик в углу иконки — «добавить». */
-  plus?: boolean;
   /** Что прочитает скринридер: у иконочной кнопки подписи нет. */
   accessibilityLabel?: string;
 };
@@ -25,7 +23,6 @@ export function GlassBtn({
   disabled,
   iridescent,
   image,
-  plus,
   accessibilityLabel,
 }: Props) {
   const a11y = accessibilityLabel ?? label ?? 'Кнопка';
@@ -41,24 +38,17 @@ export function GlassBtn({
         accessibilityLabel={a11y}
         style={({ pressed }) => [
           styles.press,
+          image ? styles.pressIcon : null,
           pressed && styles.pressed,
           disabled && styles.disabled,
         ]}>
         {image ? (
-          <View style={styles.iconWrap}>
-            <Image
-              source={image}
-              style={styles.icon}
-              contentFit="contain"
-              accessibilityIgnoresInvertColors
-            />
-            {plus ? (
-              <View style={styles.plus} pointerEvents="none">
-                <View style={styles.plusBarH} />
-                <View style={styles.plusBarV} />
-              </View>
-            ) : null}
-          </View>
+          <Image
+            source={image}
+            style={styles.icon}
+            contentFit="contain"
+            accessibilityIgnoresInvertColors
+          />
         ) : (
           <Text style={styles.text} numberOfLines={2}>
             {label}
@@ -78,34 +68,12 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.86 },
   disabled: { opacity: 0.45 },
-  iconWrap: { width: 24, height: 24 },
-  icon: { width: 24, height: 24 },
-  // Плюсик — две полоски без подложки: кружок читался как отдельная кнопка.
-  // Полоски тёмные: они лежат на белой рубашке (88% площади плюса), белые
-  // слились бы с ней в невидимое пятно.
-  plus: {
-    position: 'absolute',
-    right: -7,
-    bottom: -5,
-    width: 13,
-    height: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  plusBarH: {
-    position: 'absolute',
-    width: 13,
-    height: 2.4,
-    borderRadius: 1.2,
-    backgroundColor: '#0b0b0e',
-  },
-  plusBarV: {
-    position: 'absolute',
-    width: 2.4,
-    height: 13,
-    borderRadius: 1.2,
-    backgroundColor: '#0b0b0e',
-  },
+  // У иконочной кнопки поле меньше: холст глифа 34px вместо 24, поэтому
+  // наружный размер кнопки тот же — 44 в высоту, 52 в ширину.
+  pressIcon: { paddingVertical: 5, paddingHorizontal: 9 },
+  // Плюс врисован в сам глиф: там он той же заливкой, что и рубашка,
+  // и не может лечь на силуэт.
+  icon: { width: 34, height: 34 },
   text: {
     fontFamily: primerkaFontFamily,
     fontSize: 14,
