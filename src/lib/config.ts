@@ -2,7 +2,9 @@ const raw = process.env.EXPO_PUBLIC_API_URL?.trim();
 
 /** Базовый URL API (без завершающего слэша). Только http(s) — защита от javascript: и пр. */
 export function getApiBase(): string {
-  const fallback = 'https://primerka.justamoment.ru';
+  // Прод. Другие адреса не используем: раньше здесь стоял домен, у которого
+  // нет DNS, и сборка без EXPO_PUBLIC_API_URL молча уходила в никуда.
+  const fallback = 'https://z52561.adman.cloud';
   if (!raw) return fallback;
   try {
     const u = new URL(raw);
