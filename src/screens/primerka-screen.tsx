@@ -888,9 +888,18 @@ function PrimerkaScreenBody({
                   )
                 ) : (
                   <View style={styles.placeholderWrap}>
-                    <Text style={styles.placeholder}>
-                      {stageImageUri ? 'Загрузка кадра…' : 'Загрузите фото'}
-                    </Text>
+                    {stageImageUri ? (
+                      <Text style={styles.placeholder}>Загрузка кадра...</Text>
+                    ) : (
+                      <>
+                        <Text style={styles.placeholderTitle}>Загрузите фото</Text>
+                        <Text style={styles.placeholderHint}>
+                          Лучше всего работает кадр в полный рост, где фигура видна целиком: тогда
+                          в один лук собирается больше вещей. Одежда на фото должна быть облегающей —
+                          так примеряемый образ садится точнее, а лишние слои не мешают.
+                        </Text>
+                      </>
+                    )}
                   </View>
                 )}
               </View>
@@ -2248,6 +2257,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   placeholder: { color: primerkaColors.placeholder, fontSize: 14, ...font },
+  placeholderTitle: { color: '#fafafa', fontSize: 18, fontWeight: '600', textAlign: 'center', ...font },
+  placeholderHint: {
+    color: primerkaColors.placeholder,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginTop: 10,
+    paddingHorizontal: 20,
+    ...font,
+  },
   stageAdd: {
     position: 'absolute',
     top: 8,
