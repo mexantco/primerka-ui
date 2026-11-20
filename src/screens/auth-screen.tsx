@@ -28,7 +28,7 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LEGAL_PRIVACY, LEGAL_TERMS } from '@/lib/legal';
 
@@ -237,6 +237,7 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const [waitExpiresAt, setWaitExpiresAt] = useState(0);
   /** Какая юридическая модалка открыта: соглашение или политика. */
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
+  const insets = useSafeAreaInsets();
   const [secondsLeft, setSecondsLeft] = useState(0);
   const waitGen = useRef(0);
   const waitDeadlineRef = useRef(0);
@@ -747,17 +748,18 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
             </Pressable>
           </View>
         ) : null}
-        <Text style={styles.legalText}>
-          Продолжая использовать приложение, вы соглашаетесь с{' '}
-          <Text style={styles.legalLink} onPress={() => setLegal('terms')}>
-            пользовательским соглашением
-          </Text>{' '}
-          и{' '}
-          <Text style={styles.legalLink} onPress={() => setLegal('privacy')}>
-            политикой конфиденциальности
-          </Text>
-        </Text>
       </SafeAreaView>
+
+      <Text style={[styles.legalText, { bottom: insets.bottom + 10 }]}>
+        Продолжая использовать приложение, вы соглашаетесь с{' '}
+        <Text style={styles.legalLink} onPress={() => setLegal('terms')}>
+          пользовательским соглашением
+        </Text>{' '}
+        и{' '}
+        <Text style={styles.legalLink} onPress={() => setLegal('privacy')}>
+          политикой конфиденциальности
+        </Text>
+      </Text>
 
       <Modal
         visible={legal !== null}
@@ -793,14 +795,15 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
 
 const styles = StyleSheet.create({
   legalText: {
-    marginTop: 10,
-    marginHorizontal: 24,
-    fontSize: 11,
-    lineHeight: 15,
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    fontSize: 12,
+    lineHeight: 16,
     textAlign: 'center',
-    color: 'rgba(250,250,250,0.55)',
+    color: 'rgba(24,24,27,0.62)',
   },
-  legalLink: { color: 'rgba(196,181,253,0.95)', textDecorationLine: 'underline' },
+  legalLink: { color: '#18181b', fontWeight: '700', textDecorationLine: 'underline' },
   legalModalRoot: { ...StyleSheet.absoluteFill, justifyContent: 'center', paddingHorizontal: 18 },
   legalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.55)' },
   legalPanel: {
