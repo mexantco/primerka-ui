@@ -75,6 +75,8 @@ import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
 import { productDisplayImage } from '@/lib/product-image';
 import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
+import { isLamodaProductUrl } from '@/lib/wb-url';
+import { LamodaCardWebView, type ImportedCard } from '@/components/primerka/lamoda-card-webview';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 
@@ -142,6 +144,7 @@ function PrimerkaScreenBody({
     openProduct,
     toggleLook,
     resolveNewProduct,
+    importNewProduct,
     addManualProduct,
     tryOnNow,
     selectProductImage,
@@ -178,6 +181,8 @@ function PrimerkaScreenBody({
   const [supportUnread, setSupportUnread] = useState(0);
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
+  /** Ссылка Lamoda, которую сейчас разбирает скрытый WebView. */
+  const [cardImport, setCardImport] = useState<string | null>(null);
   const [addManualOpen, setAddManualOpen] = useState(false);
   const [manualLink, setManualLink] = useState('');
   const [manualImageUri, setManualImageUri] = useState<string | null>(null);
@@ -721,8 +726,34 @@ function PrimerkaScreenBody({
 
   const active = products.find((p) => p.uid === activeUid);
 
+  const onImportedCard = useCallback(
+    (card: ImportedCard) => {
+      const url = cardImport;
+      setCardImport(null);
+      if (!url) return;
+      void importNewProduct(url, card).catch((e) => showToast(e));
+    },
+    [cardImport, importNewProduct],
+  );
+
+  const onImportFailed = useCallback((reason: string) => {
+    setCardImport(null);
+    showToast(
+      reason === 'timeout'
+        ? 'Lamoda не отдала карточку за 20 секунд — добавьте фото вещи вручную'
+        : 'Не удалось получить товар по ссылке — добавьте фото вещи вручную',
+    );
+  }, []);
+
   const onResolveCard = useCallback(() => {
-    void resolveNewProduct(addUrl.trim());
+    const url = addUrl.trim();
+    if (!url) return;
+    // Lamoda отдаёт страницу только браузеру: разбираем её скрытым WebView.
+    if (isLamodaProductUrl(url)) {
+      setCardImport(url);
+      return;
+    }
+    void resolveNewProduct(url);
   }, [addUrl, resolveNewProduct]);
 
   const onAddManualChrome = useCallback(async () => {
@@ -1280,6 +1311,10 @@ function PrimerkaScreenBody({
         </View>
       </Modal>
       <FullscreenLoader visible={tryonBusy} />
+      <FullscreenLoader visible={cardImport !== null} label="получаем товар" />
+      {cardImport ? (
+        <LamodaCardWebView url={cardImport} onCard={onImportedCard} onError={onImportFailed} />
+      ) : null}
       <Modal
         visible={showcaseOpen}
         animationType="slide"

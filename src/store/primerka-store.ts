@@ -15,6 +15,7 @@ import {
   cacheProductImage,
   deleteProductOnServer,
   getBalance,
+  importProductCard,
   lookIsCached,
   setActivePersonOnServer,
   setProductSelectedIndex,
@@ -31,6 +32,7 @@ import {
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { MAX_LOOK, TRYON_FETCH_MS } from '@/lib/config';
+import type { ImportedCard } from '@/components/primerka/lamoda-card-webview';
 import { isProviderNoImageError, isTransientTryonError } from '@/lib/api-message';
 import { describeError } from '@/lib/errors';
 import { showToast } from '@/components/primerka/toast';
@@ -250,6 +252,10 @@ type PrimerkaActions = {
   deleteSavedPerson: (phash: string) => Promise<void>;
   removePersonFromMaps: (phash: string) => Promise<void>;
   resolveNewProduct: (url: string) => Promise<string | void>;
+  /** Карточка разобрана на устройстве (Lamoda через WebView) — доводим её на сервере. */
+  importNewProduct: (url: string, card: ImportedCard) => Promise<string | void>;
+  /** Общий хвост обоих путей: положить карточку в список и синхронизировать. */
+  placeCard: (url: string, card: ProductCard & { images?: string[] }) => Promise<string | void>;
   addManualProduct: (imageUri: string, linkUrl?: string) => Promise<void>;
   syncProductsFromLooks: () => Promise<void>;
   selectProductImage: (uid: string, url: string) => void;
@@ -946,6 +952,17 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   resolveNewProduct: async (url) => {
     if (!url) return;
     const card = (await resolveProduct(url)) as ProductCard & { images?: string[] };
+    await get().placeCard(url, card);
+  },
+
+  importNewProduct: async (url, card) => {
+    if (!url) return;
+    // Сервер доводит присланный JSON-LD до обычной карточки: категория, слот, метка.
+    const saved = (await importProductCard(card)) as ProductCard & { images?: string[] };
+    await get().placeCard(url, saved);
+  },
+
+  placeCard: async (url, card) => {
     const uid = newUid();
     const images = card.images || [];
     const product: Product = {

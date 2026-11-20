@@ -15,7 +15,7 @@ type Props = {
 };
 
 /** Полноэкранное стекло на время примерки. Сосед BlurTargetLayer, как шит профиля. */
-export function FullscreenLoader({ visible }: Props) {
+export function FullscreenLoader({ visible, label = 'идет примерка' }: Props & { label?: string }) {
   const opacity = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
 
@@ -39,7 +39,7 @@ export function FullscreenLoader({ visible }: Props) {
     <Animated.View style={[styles.root, fade]} pointerEvents="auto">
       <FrostedSurface intensity={42} style={styles.fill}>
         <View style={styles.center}>
-          <Text style={styles.label}>идет примерка</Text>
+          <Text style={styles.label}>{label}</Text>
         </View>
       </FrostedSurface>
     </Animated.View>

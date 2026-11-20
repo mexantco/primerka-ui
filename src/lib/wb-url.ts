@@ -1,4 +1,4 @@
-/** Извлечь ссылку на товар WB из текста «Поделиться» или deep link. */
+/** Извлечь ссылку на товар из текста «Поделиться» или deep link (WB и Lamoda). */
 
 const WB_URL_RE =
   /https?:\/\/(?:www\.)?wildberries\.ru\/catalog\/\d+(?:\/detail\.aspx)?[^\s"'<>]*/gi;
@@ -30,4 +30,26 @@ export function normalizeWbUrl(url: string): string {
 
 export function isWildberriesProductUrl(url: string): boolean {
   return !!extractWildberriesProductUrl(url);
+}
+
+const LAMODA_URL_RE = /https?:\/\/[^\s"'<>]+/gi;
+/** Хост Lamoda и путь карточки `/p/<артикул>`; подборка `/c/...` не годится. */
+const LAMODA_CARD_RE = /(?:^|\.)lamoda\.[a-z]{2,}\/p\/[a-z0-9]+(?:\/|$)/i;
+
+export function extractLamodaProductUrl(input: string | null | undefined): string | null {
+  if (!input?.trim()) return null;
+  for (const raw of input.trim().match(LAMODA_URL_RE) ?? []) {
+    const url = raw.split('?')[0].split('#')[0].replace(/[)\},.]+$/, '');
+    if (LAMODA_CARD_RE.test(url.replace(/^https?:\/\//i, ''))) return url;
+  }
+  return null;
+}
+
+export function isLamodaProductUrl(url: string | null | undefined): boolean {
+  return !!extractLamodaProductUrl(url);
+}
+
+/** Ссылка на карточку любого поддерживаемого маркетплейса. */
+export function extractProductUrl(input: string | null | undefined): string | null {
+  return extractWildberriesProductUrl(input) ?? extractLamodaProductUrl(input);
 }

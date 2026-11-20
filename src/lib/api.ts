@@ -499,6 +499,20 @@ export async function resolveProductId(productId: string) {
   return parseJson<Record<string, unknown>>(r);
 }
 
+/**
+ * Карточку разобрало приложение: Lamoda отдаёт страницу только браузеру,
+ * поэтому JSON-LD снимает WebView на устройстве, а сервер доводит его
+ * до обычного товара.
+ */
+export async function importProductCard(card: Record<string, unknown>) {
+  const r = await fetch(apiUrl('/api/products/import'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ card }),
+  });
+  return parseJson<Record<string, unknown>>(r);
+}
+
 export async function resolveProduct(url: string) {
   const r = await fetch(apiUrl('/api/resolve'), {
     method: 'POST',
