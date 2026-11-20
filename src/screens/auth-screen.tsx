@@ -3,7 +3,9 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -27,6 +29,8 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { LEGAL_PRIVACY, LEGAL_TERMS } from '@/lib/legal';
 
 import { AppBackground } from '@/components/primerka/app-background';
 import { showToast } from '@/components/primerka/toast';
@@ -231,6 +235,8 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
   const [busy, setBusy] = useState<AuthChannel | null>(null);
   /** До какого момента живёт запрос в боте; 0 — не ждём. */
   const [waitExpiresAt, setWaitExpiresAt] = useState(0);
+  /** Какая юридическая модалка открыта: соглашение или политика. */
+  const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const waitGen = useRef(0);
   const waitDeadlineRef = useRef(0);
@@ -741,12 +747,84 @@ export function AuthScreen({ onSignedIn, appLoading = false }: Props) {
             </Pressable>
           </View>
         ) : null}
+        <Text style={styles.legalText}>
+          Продолжая использовать приложение, вы соглашаетесь с{' '}
+          <Text style={styles.legalLink} onPress={() => setLegal('terms')}>
+            пользовательским соглашением
+          </Text>{' '}
+          и{' '}
+          <Text style={styles.legalLink} onPress={() => setLegal('privacy')}>
+            политикой конфиденциальности
+          </Text>
+        </Text>
       </SafeAreaView>
+
+      <Modal
+        visible={legal !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setLegal(null)}>
+        <View style={styles.legalModalRoot}>
+          <Pressable
+            style={styles.legalBackdrop}
+            accessibilityRole="button"
+            accessibilityLabel="Закрыть документ"
+            onPress={() => setLegal(null)}
+          />
+          <View style={styles.legalPanel}>
+            <ScrollView style={styles.legalScroll} contentContainerStyle={styles.legalScrollBody}>
+              <Text style={styles.legalBody}>
+                {legal === 'privacy' ? LEGAL_PRIVACY : LEGAL_TERMS}
+              </Text>
+            </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setLegal(null)}
+              style={({ pressed }) => [styles.legalClose, pressed && styles.pressed]}>
+              <Text style={styles.legalCloseText}>Закрыть</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  legalText: {
+    marginTop: 10,
+    marginHorizontal: 24,
+    fontSize: 11,
+    lineHeight: 15,
+    textAlign: 'center',
+    color: 'rgba(250,250,250,0.55)',
+  },
+  legalLink: { color: 'rgba(196,181,253,0.95)', textDecorationLine: 'underline' },
+  legalModalRoot: { ...StyleSheet.absoluteFill, justifyContent: 'center', paddingHorizontal: 18 },
+  legalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.55)' },
+  legalPanel: {
+    maxHeight: '82%',
+    borderRadius: 18,
+    paddingTop: 18,
+    paddingBottom: 12,
+    backgroundColor: 'rgba(24,24,27,0.97)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  legalScroll: { paddingHorizontal: 18 },
+  legalScrollBody: { paddingBottom: 14 },
+  legalBody: { color: 'rgba(250,250,250,0.86)', fontSize: 13, lineHeight: 19 },
+  legalClose: {
+    marginTop: 6,
+    marginHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  legalCloseText: { color: '#fafafa', fontSize: 15, fontWeight: '600' },
+
   root: { flex: 1 },
   safe: { flex: 1, justifyContent: 'center', paddingHorizontal: 20 },
   // Тела фиксированной ширины, поэтому столбик центрируем на уровне себя.
