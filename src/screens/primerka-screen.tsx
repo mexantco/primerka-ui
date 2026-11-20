@@ -75,7 +75,7 @@ import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
 import { productDisplayImage } from '@/lib/product-image';
 import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
-import { isLamodaProductUrl } from '@/lib/wb-url';
+import { extractProductUrl, isLamodaProductUrl } from '@/lib/wb-url';
 import { LamodaCardWebView, type ImportedCard } from '@/components/primerka/lamoda-card-webview';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
@@ -746,8 +746,11 @@ function PrimerkaScreenBody({
   }, []);
 
   const onResolveCard = useCallback(() => {
-    const url = addUrl.trim();
-    if (!url) return;
+    const raw = addUrl.trim();
+    if (!raw) return;
+    // Из чужого приложения ссылка приходит с текстом вокруг («Смотри, что
+    // нашла: https://…») — на разбор уходит только сама ссылка.
+    const url = extractProductUrl(raw) ?? raw;
     // Lamoda отдаёт страницу только браузеру: разбираем её скрытым WebView.
     if (isLamodaProductUrl(url)) {
       setCardImport(url);
@@ -1886,7 +1889,7 @@ const ProductSheetFields = memo(function ProductSheetFields({
             underlineColorAndroid="transparent"
           />
           <View style={styles.btnRow}>
-            <Btn fill label="Загрузить карточку" onPress={onResolveCard} />
+            <Btn fill label="Загрузить карточку" disabled={!addUrl.trim()} onPress={onResolveCard} />
             <Btn fill label="Отмена" secondary onPress={onCancelAdd} />
           </View>
           <View style={styles.addManualToggle}>
@@ -2052,6 +2055,7 @@ function Btn({
         style={[
           styles.btnText,
           accent && styles.btnTextAccent,
+          disabled && styles.btnTextDisabled,
           secondary && styles.btnTextSecondary,
           danger && styles.btnDangerText,
         ]}>
@@ -2390,7 +2394,8 @@ const styles = StyleSheet.create({
   btnTextAccent: { color: primerkaColors.primary },
   btnSecondary: { backgroundColor: primerkaColors.secondary },
   btnDanger: { backgroundColor: primerkaColors.dangerBg },
-  btnDisabled: { opacity: 0.45 },
+  btnDisabled: { backgroundColor: 'rgba(255,255,255,0.14)' },
+  btnTextDisabled: { color: 'rgba(250,250,250,0.45)' },
   btnText: { color: primerkaColors.primaryFg, fontSize: 14, fontWeight: '600', ...font },
   btnTextSecondary: { color: primerkaColors.secondaryFg },
   btnDangerText: { color: primerkaColors.danger },
