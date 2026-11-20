@@ -19,6 +19,8 @@ export const primerkaColors = {
   warnBorder: '#fcd34d',
   ok: '#166534',
   accent: '#2563eb',
+  /** Акцент интерфейса на тёмном стекле: сиреневая кромка и заливка кнопок. */
+  accentSoft: '#c4b5fd',
   lookGreen: '#16a34a',
   detailBg: '#f8fafc',
   chipMeta: '#333333',

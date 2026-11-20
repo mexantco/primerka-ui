@@ -1264,7 +1264,7 @@ function PrimerkaScreenBody({
               ))}
             </View>
             <View style={styles.btnRow}>
-              <Btn fill label="Загрузить новое" onPress={pickNewPhoto} />
+              <Btn accent label="Загрузить новое" onPress={pickNewPhoto} />
               <Btn fill label="Закрыть" secondary onPress={() => setPersonPickerOpen(false)} />
             </View>
           </FrostedSurface>
@@ -1980,6 +1980,7 @@ function Btn({
   danger,
   disabled,
   fill,
+  accent,
 }: {
   label: string;
   onPress: () => void;
@@ -1987,6 +1988,8 @@ function Btn({
   danger?: boolean;
   disabled?: boolean;
   fill?: boolean;
+  /** Акцентная заливка: главное действие раздела. */
+  accent?: boolean;
 }) {
   return (
     <Pressable
@@ -1995,6 +1998,7 @@ function Btn({
       style={({ pressed }) => [
         styles.btn,
         fill && styles.btnFill,
+        accent && styles.btnAccent,
         secondary && styles.btnSecondary,
         danger && styles.btnDanger,
         disabled && styles.btnDisabled,
@@ -2003,6 +2007,7 @@ function Btn({
       <Text
         style={[
           styles.btnText,
+          accent && styles.btnTextAccent,
           secondary && styles.btnTextSecondary,
           danger && styles.btnDangerText,
         ]}>
@@ -2327,6 +2332,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   btnFill: { flex: 1, minWidth: 0 },
+  btnAccent: { flex: 1, minWidth: 0, backgroundColor: primerkaColors.accentSoft },
+  btnTextAccent: { color: primerkaColors.primary },
   btnSecondary: { backgroundColor: primerkaColors.secondary },
   btnDanger: { backgroundColor: primerkaColors.dangerBg },
   btnDisabled: { opacity: 0.45 },
@@ -2357,7 +2364,7 @@ const styles = StyleSheet.create({
   personThumb: { width: '100%', aspectRatio: 3 / 4 },
   personCap: {
     fontSize: 10,
-    color: primerkaColors.textSecondary,
+    color: '#fafafa',
     textAlign: 'center',
     padding: 4,
     ...font,
