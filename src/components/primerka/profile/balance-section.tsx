@@ -91,7 +91,6 @@ export function BalanceSection({ onClose }: Props) {
     return null;
   }, []);
 
-  const canTopUp = available || mockAllowed;
 
   const startTopup = async (rub: number) => {
     if (busyRub) return;
@@ -280,19 +279,13 @@ export function BalanceSection({ onClose }: Props) {
       )}
 
       {view === 'balance' ? (
+        // Заглушка: раздел пополнения пока не открываем, говорим тостом.
         <Pressable
           accessibilityRole="button"
-          disabled={!canTopUp && !mockAllowed}
-          onPress={() => setView('topup')}
-          style={({ pressed }) => [
-            styles.primaryBtn,
-            !canTopUp && styles.primaryBtnDisabled,
-            pressed && { opacity: 0.85 },
-          ]}>
+          onPress={() => showToast('Пополнение баланса скоро появится')}
+          style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}>
           <Ionicons name="add" size={18} color="#0b0b0e" />
-          <Text style={styles.primaryText}>
-            {available ? 'Пополнить баланс' : 'Тестовое пополнение'}
-          </Text>
+          <Text style={styles.primaryText}>Пополнить баланс</Text>
         </Pressable>
       ) : available ? null : mockAllowed ? (
         <Pressable
