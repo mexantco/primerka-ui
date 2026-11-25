@@ -269,11 +269,23 @@ export function isTransientTryonError(value: unknown): boolean {
 /** Провайдер принял запрос, но картинку не отдал (фильтр контента / пустой data). */
 export function isProviderNoImageError(value: unknown): boolean {
   const text = toastErrorText(value).toLowerCase();
+  // Формулировки приходят от разных провайдеров и на разных языках: Google и
+  // RouterAI пишут «moderation», Seedream/Flux — «image_safety» и «blocked».
+  // Раньше список знал только про moderation, и на image_safety кнопка повтора
+  // через другую модель не появлялась, хотя случай ровно тот же.
   return (
     text.includes('изображение не вернул') ||
     text.includes('фильтр контента') ||
     text.includes('исходящие токены = 0') ||
+    text.includes('заблокировал') ||
+    text.includes('блокир') ||
     text.includes('content filter') ||
-    text.includes('moderation')
+    text.includes('moderation') ||
+    text.includes('safety') ||
+    text.includes('blocked') ||
+    text.includes('prohibited') ||
+    text.includes('content policy') ||
+    text.includes('violat') ||
+    text.includes('refus')
   );
 }
