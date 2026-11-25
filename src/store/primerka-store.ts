@@ -31,7 +31,7 @@ import {
   type UploadPart,
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
-import { MAX_LOOK, TRYON_FETCH_MS } from '@/lib/config';
+import { MAX_LOOK, TRYON_FETCH_MS, getApiBase } from '@/lib/config';
 import type { ImportedCard } from '@/components/primerka/lamoda-card-webview';
 import { isProviderNoImageError, isTransientTryonError } from '@/lib/api-message';
 import { describeError } from '@/lib/errors';
@@ -382,8 +382,13 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       dbg('storage:dump-failed', { error: String(e) });
     }
     try {
+      // Куда именно стучится приложение и чем закончился первый запрос: без этих
+      // двух строк «висит на лоадере» невозможно отличить от «адрес недоступен».
+      dbg('api:base', { base: getApiBase() });
       // Токен картинок нужен раньше первого кадра: без него /api/person/... даёт 403.
+      const t0 = Date.now();
       await fetchMediaToken();
+      dbg('api:media-token', { ms: Date.now() - t0 });
       // Цена и остаток: нужны, чтобы показать «спишется N кредитов» до нажатия.
       try {
         const balance = await getBalance();
