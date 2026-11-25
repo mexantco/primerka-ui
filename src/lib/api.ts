@@ -74,7 +74,7 @@ async function parseJson<T>(r: Response): Promise<T> {
 
 /** Остаток кредитов и условия пакетов; первый заход начисляет приветственный запас. */
 export async function getBalance(): Promise<Balance> {
-  const r = await fetch(apiUrl('/api/balance'), authInit());
+  const r = await fetchWithTimeout(apiUrl('/api/balance'), authInit());
   return parseJson<Balance>(r);
 }
 
@@ -91,9 +91,31 @@ export function setMediaToken(token: string | null): void {
   mediaToken = token;
 }
 
+/**
+ * fetch с таймаутом для быстрых запросов запуска.
+ *
+ * Без него недоступный API (чёрная дыра вместо ответа, а не отказ) подвешивает
+ * bootstrap навсегда: экран остаётся на лоадере, в логах — только bootstrap:start.
+ * Долгие запросы (генерация до трёх минут) сюда не заворачиваем.
+ */
+export async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = 15_000,
+): Promise<Response> {
+  if (init.signal) return fetch(input, init);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchMediaToken(): Promise<void> {
   try {
-    const r = await fetch(apiUrl('/api/media-token'), authInit());
+    const r = await fetchWithTimeout(apiUrl('/api/media-token'), authInit(), 8_000);
     const data = await parseJson<{ token: string }>(r);
     mediaToken = data.token;
   } catch {
@@ -452,12 +474,12 @@ export async function fetchMe(): Promise<{ active_person_hash?: string | null }>
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  const r = await fetch(apiUrl('/api/health'));
+  const r = await fetchWithTimeout(apiUrl('/api/health'), {}, 8_000);
   return parseJson(r);
 }
 
 export async function fetchPersons(): Promise<SavedPerson[]> {
-  const r = await fetch(apiUrl('/api/persons'), authInit());
+  const r = await fetchWithTimeout(apiUrl('/api/persons'), authInit());
   const data = await parseJson<{ persons: SavedPerson[] }>(r);
   return data.persons ?? [];
 }
