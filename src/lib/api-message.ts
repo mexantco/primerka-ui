@@ -274,7 +274,7 @@ export function isProviderNoImageError(value: unknown): boolean {
   // Раньше список знал только про moderation, и на image_safety кнопка повтора
   // через другую модель не появлялась, хотя случай ровно тот же.
   return (
-    text.includes('изображение не вернул') ||
+    text.includes('не вернул') ||
     text.includes('фильтр контента') ||
     text.includes('исходящие токены = 0') ||
     text.includes('заблокировал') ||
