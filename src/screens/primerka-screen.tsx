@@ -1292,6 +1292,10 @@ function PrimerkaScreenBody({
                       const warn = p.cached_combos
                         ? `Удалить фото и ${p.cached_combos} лук.?`
                         : 'Удалить фото?';
+                      // Сначала закрываем выбор фото: шит подтверждения и модалка —
+                      // разные окна, и на Android модалка перекрывала шит, отчего
+                      // казалось, что «Удалить» не срабатывает, а шит не уходит.
+                      setPersonPickerOpen(false);
                       confirm({
                         title: 'Удаление',
                         message: warn,
@@ -1302,8 +1306,22 @@ function PrimerkaScreenBody({
                             tone: 'danger',
                             onPress: () => {
                               void (async () => {
-                                await deleteSavedPerson(p.person_hash);
-                                setPersons(await fetchPersons());
+                                const hash = p.person_hash;
+                                // Из списка убираем сразу: перезагрузка не нужна.
+                                setPersons((prev) => prev.filter((x) => x.person_hash !== hash));
+                                try {
+                                  await deleteSavedPerson(hash);
+                                } catch (e) {
+                                  // Раньше ошибка проглатывалась: ни фото, ни список
+                                  // не менялись, и всё выглядело «залипшим».
+                                  showToast(e);
+                                }
+                                try {
+                                  setPersons(await fetchPersons());
+                                } catch {
+                                  /* список уже обновлён локально */
+                                }
+                                setPersonPickerOpen(true);
                               })();
                             },
                           },
