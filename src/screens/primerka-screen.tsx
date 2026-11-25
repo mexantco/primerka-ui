@@ -71,7 +71,7 @@ import {
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
-import { garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
+import { GARMENT_SLOT_LABELS, garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
 import { productDisplayImage } from '@/lib/product-image';
 import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
@@ -145,6 +145,7 @@ function PrimerkaScreenBody({
     toggleLook,
     resolveNewProduct,
     importNewProduct,
+    setProductCategory,
     addManualProduct,
     tryOnNow,
     selectProductImage,
@@ -185,6 +186,8 @@ function PrimerkaScreenBody({
   const [cardImport, setCardImport] = useState<string | null>(null);
   const [addManualOpen, setAddManualOpen] = useState(false);
   const [manualLink, setManualLink] = useState('');
+  /** Категория для ручного добавления и для карточки уже добавленного товара. */
+  const [manualCategory, setManualCategory] = useState('other');
   const [manualImageUri, setManualImageUri] = useState<string | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
@@ -763,7 +766,7 @@ function PrimerkaScreenBody({
     if (!manualImageUri) return;
     setManualBusy(true);
     try {
-      await addManualProduct(manualImageUri, manualLink.trim());
+      await addManualProduct(manualImageUri, manualLink.trim(), manualCategory);
       setAddManualOpen(false);
       setManualLink('');
       setManualImageUri(null);
@@ -863,6 +866,9 @@ function PrimerkaScreenBody({
               addManualOpen={addManualOpen}
               setAddManualOpen={setAddManualOpen}
               manualLink={manualLink}
+              manualCategory={manualCategory}
+              setManualCategory={setManualCategory}
+              onPickCategory={(slot) => void setProductCategory(active?.uid ?? '', slot)}
               setManualLink={setManualLink}
               manualImageUri={manualImageUri}
               manualBusy={manualBusy}
@@ -1004,6 +1010,9 @@ function PrimerkaScreenBody({
               addManualOpen={addManualOpen}
               setAddManualOpen={setAddManualOpen}
               manualLink={manualLink}
+              manualCategory={manualCategory}
+              setManualCategory={setManualCategory}
+              onPickCategory={(slot) => void setProductCategory(active?.uid ?? '', slot)}
               setManualLink={setManualLink}
               manualImageUri={manualImageUri}
               manualBusy={manualBusy}
@@ -1802,6 +1811,9 @@ const ProductSheetFields = memo(function ProductSheetFields({
   addManualOpen,
   setAddManualOpen,
   manualLink,
+  manualCategory,
+  setManualCategory,
+  onPickCategory,
   setManualLink,
   manualImageUri,
   manualBusy,
@@ -1832,6 +1844,10 @@ const ProductSheetFields = memo(function ProductSheetFields({
   addManualOpen: boolean;
   setAddManualOpen: (v: boolean | ((prev: boolean) => boolean)) => void;
   manualLink: string;
+  manualCategory: string;
+  setManualCategory: (value: string) => void;
+  /** Смена категории у уже добавленного товара. */
+  onPickCategory: (slot: string) => void;
   setManualLink: (v: string) => void;
   manualImageUri: string | null;
   manualBusy: boolean;
@@ -1933,6 +1949,8 @@ const ProductSheetFields = memo(function ProductSheetFields({
                 importantForAutofill="no"
                 underlineColorAndroid="transparent"
               />
+              <Text style={styles.meta}>Категория вещи (на неё опирается примерка)</Text>
+              <CategoryChips current={manualCategory} onPick={setManualCategory} />
               <View style={styles.btnRow}>
                 <Btn fill label="Добавить товар" disabled={!manualImageUri || manualBusy} onPress={onAddManual} />
               </View>
@@ -1947,6 +1965,10 @@ const ProductSheetFields = memo(function ProductSheetFields({
           <Text style={styles.meta}>
             лейбл: {active.card.garment_label || '—'} · тип: {slotLabelRu(garmentSlotForProduct(active))}
           </Text>
+          <CategoryChips
+            current={garmentSlotForProduct(active)}
+            onPick={onPickCategory}
+          />
           {openableUrl ? (
             <Pressable
               accessibilityRole="link"
@@ -2031,6 +2053,26 @@ const ProductSheetFields = memo(function ProductSheetFields({
     </>
   );
 });
+
+function CategoryChips({ current, onPick }: { current: string; onPick: (slot: string) => void }) {
+  return (
+    <View style={styles.catRow}>
+      {Object.entries(GARMENT_SLOT_LABELS).map(([key, label]) => {
+        const on = current === key;
+        return (
+          <Pressable
+            key={key}
+            accessibilityRole="button"
+            accessibilityLabel={`Категория: ${label}`}
+            onPress={() => onPick(key)}
+            style={({ pressed }) => [styles.catChip, on && styles.catChipOn, pressed && { opacity: 0.85 }]}>
+            <Text style={[styles.catText, on && styles.catTextOn]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 function Btn({
   label,
@@ -2220,6 +2262,16 @@ const styles = StyleSheet.create({
   },
   detail: { paddingBottom: 4 },
   detailCompact: { paddingHorizontal: 8, paddingTop: 8, paddingBottom: 10 },
+  catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, marginBottom: 4 },
+  catChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  catChipOn: { backgroundColor: primerkaColors.accentSoft },
+  catText: { fontSize: 12, color: 'rgba(250,250,250,0.85)', ...font },
+  catTextOn: { color: '#18181b', fontWeight: '600' },
   detailTitle: { fontSize: 15, fontWeight: '600', marginBottom: 6, color: primerkaColors.text, ...font },
   siteLink: {
     flexDirection: 'row',

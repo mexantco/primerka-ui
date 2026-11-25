@@ -36,7 +36,7 @@ import type { ImportedCard } from '@/components/primerka/lamoda-card-webview';
 import { isProviderNoImageError, isTransientTryonError } from '@/lib/api-message';
 import { describeError } from '@/lib/errors';
 import { showToast } from '@/components/primerka/toast';
-import { duplicateLookSlotsWarning, isLikelyNonWearable } from '@/lib/garment';
+import { GARMENT_SLOT_LABELS, duplicateLookSlotsWarning, isLikelyNonWearable } from '@/lib/garment';
 import { resolveGarmentImageUrl } from '@/lib/garment-image-url';
 import { productSelectedImage } from '@/lib/product-image';
 import {
@@ -258,7 +258,9 @@ type PrimerkaActions = {
   importNewProduct: (url: string, card: ImportedCard) => Promise<string | void>;
   /** Общий хвост обоих путей: положить карточку в список и синхронизировать. */
   placeCard: (url: string, card: ProductCard & { images?: string[] }) => Promise<string | void>;
-  addManualProduct: (imageUri: string, linkUrl?: string) => Promise<void>;
+  addManualProduct: (imageUri: string, linkUrl?: string, category?: string) => Promise<void>;
+  /** Сменить категорию уже добавленного товара: от неё зависит метка в промпте. */
+  setProductCategory: (uid: string, slot: string) => Promise<void>;
   syncProductsFromLooks: () => Promise<void>;
   selectProductImage: (uid: string, url: string) => void;
   /** Скопировать выбранный кадр товара к себе (маркетплейсный CDN не вечен). */
@@ -997,7 +999,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     }
   },
 
-  addManualProduct: async (imageUri, linkUrl) => {
+  addManualProduct: async (imageUri, linkUrl, category) => {
     const uri = imageUri.trim();
     if (!uri) {
       set({ tryonMsg: 'Выберите фото вещи.', tryonMsgKind: 'err' });
@@ -1036,8 +1038,10 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         id,
         title,
         url: link || undefined,
-        garment_label: 'garment',
-        garment_slot: 'other',
+        // Категория задаёт метку, которая уходит в промпт примерки:
+        // без выбора здесь стояло обезличенное «garment».
+        garment_label: GARMENT_SLOT_LABELS[category ?? 'other'] ?? 'garment',
+        garment_slot: category ?? 'other',
       },
       images: [imageUrl],
       selectedUrl: imageUrl,
@@ -1302,6 +1306,17 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         get().syncStageFromSelection();
       }
     }
+  },
+
+  setProductCategory: async (uid, slot) => {
+    const label = GARMENT_SLOT_LABELS[slot] ?? 'garment';
+    const products = get().products.map((p) =>
+      p.uid === uid ? { ...p, card: { ...p.card, garment_slot: slot, garment_label: label } } : p,
+    );
+    set({ products: normalizeProducts(products) });
+    await get().persistProducts();
+    const updated = products.find((p) => p.uid === uid);
+    if (updated) void syncProductToServer(updated);
   },
 
   setTryonModels: async (primary, alt) => {
