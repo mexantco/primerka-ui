@@ -8,6 +8,8 @@ export const primerkaColors = {
   border: '#e4e4e7',
   stageBg: '#27272a',
   placeholder: '#a1a1aa',
+  /** Подсказка в светлом поле ввода: серая на белом не читается. */
+  placeholderOnLight: 'rgba(17,17,17,0.45)',
   primary: '#111111',
   primaryFg: '#ffffff',
   secondary: '#e4e4e7',

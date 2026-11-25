@@ -1245,13 +1245,14 @@ function PrimerkaScreenBody({
               style={[styles.input, { minHeight: 88 }]}
               multiline
               placeholder="Дополнение к промпту (англ.)"
-              placeholderTextColor={primerkaColors.placeholder}
+              placeholderTextColor={primerkaColors.placeholderOnLight}
               value={regenExtra}
               onChangeText={setRegenExtra}
             />
             <View style={styles.btnRow}>
               <Btn
                 fill
+                small
                 label="Перегенерировать"
                 onPress={() => {
                   setRegenOpen(false);
@@ -1259,7 +1260,7 @@ function PrimerkaScreenBody({
                   setRegenExtra('');
                 }}
               />
-              <Btn fill label="Отмена" secondary onPress={() => setRegenOpen(false)} />
+              <Btn fill small label="Отмена" secondary onPress={() => setRegenOpen(false)} />
             </View>
           </FrostedSurface>
         </View>
@@ -1924,7 +1925,7 @@ const ProductSheetFields = memo(function ProductSheetFields({
           <TextInput
             style={styles.input}
             placeholder="Ссылка Wildberries"
-            placeholderTextColor={primerkaColors.placeholder}
+            placeholderTextColor={primerkaColors.placeholderOnLight}
             value={addUrl}
             onChangeText={setAddUrl}
             autoCapitalize="none"
@@ -1957,7 +1958,7 @@ const ProductSheetFields = memo(function ProductSheetFields({
               <TextInput
                 style={styles.input}
                 placeholder="Ссылка на товар (необязательно)"
-                placeholderTextColor={primerkaColors.placeholder}
+                placeholderTextColor={primerkaColors.placeholderOnLight}
                 value={manualLink}
                 onChangeText={setManualLink}
                 autoCapitalize="none"
@@ -2100,6 +2101,7 @@ function Btn({
   disabled,
   fill,
   accent,
+  small,
 }: {
   label: string;
   onPress: () => void;
@@ -2107,6 +2109,8 @@ function Btn({
   danger?: boolean;
   disabled?: boolean;
   fill?: boolean;
+  /** Мелкий текст: длинная подпись в узкой панели иначе не влезает. */
+  small?: boolean;
   /** Акцентная заливка: главное действие раздела. */
   accent?: boolean;
 }) {
@@ -2117,6 +2121,7 @@ function Btn({
       style={({ pressed }) => [
         styles.btn,
         fill && styles.btnFill,
+        small && styles.btnSmall,
         accent && styles.btnAccent,
         secondary && styles.btnSecondary,
         danger && styles.btnDanger,
@@ -2126,6 +2131,7 @@ function Btn({
       <Text
         style={[
           styles.btnText,
+          small && styles.btnTextSmall,
           accent && styles.btnTextAccent,
           disabled && styles.btnTextDisabled,
           secondary && styles.btnTextSecondary,
@@ -2472,6 +2478,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   btnFill: { flex: 1, minWidth: 0 },
+  btnSmall: { paddingHorizontal: 10 },
+  btnTextSmall: { fontSize: 12 },
   btnAccent: { flex: 1, minWidth: 0, backgroundColor: primerkaColors.accentSoft },
   btnTextAccent: { color: primerkaColors.primary },
   btnSecondary: { backgroundColor: primerkaColors.secondary },
