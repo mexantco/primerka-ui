@@ -4,7 +4,7 @@ const raw = process.env.EXPO_PUBLIC_API_URL?.trim();
 export function getApiBase(): string {
   // Прод. Другие адреса не используем: раньше здесь стоял домен, у которого
   // нет DNS, и сборка без EXPO_PUBLIC_API_URL молча уходила в никуда.
-  const fallback = 'https://z52561.adman.cloud';
+  const fallback = 'https://lookmy.ru';
   if (!raw) return fallback;
   try {
     const u = new URL(raw);

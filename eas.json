@@ -9,21 +9,21 @@
       "distribution": "internal",
       "channel": "development",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://z52561.adman.cloud"
+        "EXPO_PUBLIC_API_URL": "https://lookmy.ru"
       }
     },
     "preview": {
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://z52561.adman.cloud"
+        "EXPO_PUBLIC_API_URL": "https://lookmy.ru"
       }
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://z52561.adman.cloud"
+        "EXPO_PUBLIC_API_URL": "https://lookmy.ru"
       }
     }
   },
