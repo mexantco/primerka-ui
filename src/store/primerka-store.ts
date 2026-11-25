@@ -206,6 +206,8 @@ type PrimerkaState = {
   tryonAltModel: string;
   tryonFailComboKey: string | null;
   tryonFailKind: string | null;
+  /** Модель, на которой идёт автоматический повтор после отказа провайдера. */
+  tryonRetryModel: string | null;
   tryonMsg: string;
   tryonMsgKind: 'err' | 'warn' | 'ok' | '';
   stageImageUri: string | null;
@@ -267,6 +269,8 @@ type PrimerkaActions = {
     model?: string;
     bypassCache?: boolean;
     promptExtra?: string;
+    /** Уже перезапускались на альтернативной модели — второй раз не уходим. */
+    retriedWithAlt?: boolean;
   }) => Promise<void>;
   /** Сохранить выбор основной и альтернативной модели (настройки устройства). */
   setTryonModels: (primary: string, alt: string) => Promise<void>;
@@ -328,6 +332,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   tryonAltModel: 'bytedance-seed/seedream-5-5',
   tryonFailComboKey: null,
   tryonFailKind: null,
+  tryonRetryModel: null,
   tryonMsg: '',
   tryonMsgKind: '',
   stageImageUri: null,
@@ -1151,6 +1156,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     const ck = comboKey(get().currentProductIds());
     const bypass = !!opts?.bypassCache;
     const model = opts?.model ?? (get().tryonPrimaryModel || undefined);
+    // Лоадер показывает, какая это попытка: первая или повтор на другой модели.
+    set({ tryonRetryModel: opts?.retriedWithAlt ? model ?? null : null });
 
     // Лоадер — только когда генерация реально пойдёт. Сначала баланс:
     // нехватка кредитов открывает пополнение без стекла «идет примерка».
@@ -1275,7 +1282,14 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         return;
       }
       showToast(e);
-      // Повтор и смена модели — только если провайдер не вернул кадр (цензура).
+      // Провайдер не вернул кадр (цензура): не спрашиваем, а сразу пробуем
+      // альтернативную модель — обычно она проходит. Один раз.
+      const alt = get().tryonAltModel || '';
+      if (isProviderNoImageError(e) && alt && alt !== model && !opts?.retriedWithAlt) {
+        set({ tryonFailComboKey: null, tryonFailKind: null, tryonMsg: '', tryonMsgKind: '' });
+        void get().runTryonRequest({ ...opts, model: alt, retriedWithAlt: true });
+        return;
+      }
       if (isProviderNoImageError(e)) {
         set({ tryonFailComboKey: ck, tryonFailKind: 'moderation', tryonMsg: '', tryonMsgKind: '' });
       } else {

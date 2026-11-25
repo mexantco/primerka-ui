@@ -15,7 +15,11 @@ type Props = {
 };
 
 /** Полноэкранное стекло на время примерки. Сосед BlurTargetLayer, как шит профиля. */
-export function FullscreenLoader({ visible, label = 'идет примерка' }: Props & { label?: string }) {
+export function FullscreenLoader({
+  visible,
+  label = 'идет примерка',
+  hint,
+}: Props & { label?: string; hint?: string }) {
   const opacity = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
 
@@ -40,11 +44,14 @@ export function FullscreenLoader({ visible, label = 'идет примерка' 
       <FrostedSurface intensity={42} style={styles.fill}>
         <View style={styles.center}>
           <Text style={styles.label}>{label}</Text>
+          {hint ? <Text style={styles.hint}>{hint}</Text> : null}
         </View>
       </FrostedSurface>
     </Animated.View>
   );
 }
+
+const font = { fontFamily: primerkaFontFamily };
 
 const styles = StyleSheet.create({
   root: {
@@ -65,5 +72,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fafafa',
     textAlign: 'center',
+  },
+  hint: {
+    marginTop: 10,
+    fontSize: 13,
+    lineHeight: 18,
+    color: 'rgba(250,250,250,0.66)',
+    textAlign: 'center',
+    ...font,
   },
 });

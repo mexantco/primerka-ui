@@ -1313,7 +1313,19 @@ function PrimerkaScreenBody({
           </FrostedSurface>
         </View>
       </Modal>
-      <FullscreenLoader visible={tryonBusy} />
+      <FullscreenLoader
+        visible={tryonBusy}
+        label={
+          store.tryonRetryModel
+            ? `пробуем через ${tryonModelLabel(store.tryonRetryModel, store.tryonModelCatalog)}`
+            : 'идет примерка'
+        }
+        hint={
+          store.tryonRetryModel
+            ? 'Первая попытка не удалась. Возможно откровенное нижнее белье или купальник.'
+            : undefined
+        }
+      />
       <FullscreenLoader visible={cardImport !== null} label="получаем товар" />
       {cardImport ? (
         <LamodaCardWebView url={cardImport} onCard={onImportedCard} onError={onImportFailed} />
@@ -2394,7 +2406,7 @@ const styles = StyleSheet.create({
   btnTextAccent: { color: primerkaColors.primary },
   btnSecondary: { backgroundColor: primerkaColors.secondary },
   btnDanger: { backgroundColor: primerkaColors.dangerBg },
-  btnDisabled: { backgroundColor: 'rgba(255,255,255,0.14)' },
+  btnDisabled: { backgroundColor: 'rgba(100,100,100)' },
   btnTextDisabled: { color: 'rgba(250,250,250,0.45)' },
   btnText: { color: primerkaColors.primaryFg, fontSize: 14, fontWeight: '600', ...font },
   btnTextSecondary: { color: primerkaColors.secondaryFg },
