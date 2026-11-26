@@ -402,7 +402,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     textAlign: 'center',
-    color: 'rgba(250,250,250,0.85)',
+    color: 'rgba(17,17,17,0.72)',
     fontFamily: primerkaFontFamily,
   },
   block: {

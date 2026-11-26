@@ -2291,10 +2291,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.10)',
+    // Поверхность блока товара светлая: светлый текст на ней не читался.
+    backgroundColor: 'rgba(17,17,17,0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(17,17,17,0.18)',
   },
-  catChipOn: { backgroundColor: primerkaColors.accentSoft },
-  catText: { fontSize: 12, color: 'rgba(250,250,250,0.85)', ...font },
+  catChipOn: { backgroundColor: primerkaColors.accentSoft, borderColor: primerkaColors.accentSoft },
+  catText: { fontSize: 12, color: 'rgba(17,17,17,0.82)', ...font },
   catTextOn: { color: '#18181b', fontWeight: '600' },
   detailTitle: { fontSize: 15, fontWeight: '600', marginBottom: 6, color: primerkaColors.text, ...font },
   siteLink: {
