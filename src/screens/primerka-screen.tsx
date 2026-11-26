@@ -108,7 +108,6 @@ function PrimerkaScreenBody({
   onSignOut: () => void;
   accountPhone?: string | null;
 }) {
-  useIncomingWbProduct();
   const confirm = useConfirm();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -761,6 +760,42 @@ function PrimerkaScreenBody({
     }
     void resolveNewProduct(url);
   }, [addUrl, resolveNewProduct]);
+
+  // «Поделиться» картинкой из галереи: спрашиваем каждый раз, что это такое.
+  const onSharedImage = useCallback(
+    (uri: string) => {
+      confirm({
+        title: 'Добавить это изображение как',
+        buttons: [
+          {
+            label: 'новый товар',
+            tone: 'primary',
+            onPress: () => {
+              setAddMode(true);
+              setAddManualOpen(true);
+              setManualImageUri(uri);
+              setManualCategory('other');
+            },
+          },
+          {
+            label: 'фотография человека для примерки',
+            tone: 'secondary',
+            onPress: () => {
+              setCropIsNew(true);
+              setCropUrl(uri);
+              setCropOpen(true);
+            },
+          },
+        ],
+      });
+    },
+    [confirm],
+  );
+
+  // Ссылка Lamoda из шеринга идёт тем же путём, что и вставленная в поле.
+  const onSharedLamodaLink = useCallback((url: string) => setCardImport(url), []);
+
+  useIncomingWbProduct({ onSharedImage, onSharedLamodaLink });
 
   const onAddManualChrome = useCallback(async () => {
     if (!manualImageUri) return;

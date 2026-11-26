@@ -4,11 +4,18 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { useConfirm } from '@/components/primerka/confirm-sheet';
 import { toastErrorText } from '@/lib/api-message';
-import { extractWildberriesProductUrl } from '@/lib/wb-url';
+import { extractLamodaProductUrl, extractWildberriesProductUrl } from '@/lib/wb-url';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
 /** Обработка «Поделиться» из WB и открытия ссылок catalog/*. */
-export function useIncomingWbProduct() {
+type SharedHandlers = {
+  /** Из галереи пришла картинка: экран сам спросит, товар это или фото человека. */
+  onSharedImage?: (uri: string) => void;
+  /** Ссылка Lamoda: её разбирает скрытый WebView на экране, а не сервер. */
+  onSharedLamodaLink?: (url: string) => void;
+};
+
+export function useIncomingWbProduct({ onSharedImage, onSharedLamodaLink }: SharedHandlers = {}) {
   const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntentContext();
   const resolveNewProduct = usePrimerkaStore((s) => s.resolveNewProduct);
   const hydrated = usePrimerkaStore((s) => s.hydrated);
@@ -58,7 +65,26 @@ export function useIncomingWbProduct() {
 
   useEffect(() => {
     if (!hydrated || !hasShareIntent) return;
+    // Сначала картинка: из галереи можно поделиться фото, а не ссылкой.
+    const files = (shareIntent?.files ?? []) as { path?: string; uri?: string; mimeType?: string }[];
+    const image = files.find((f) => {
+      const src = f.path || f.uri || '';
+      return (f.mimeType ?? '').startsWith('image/') || /\.(jpe?g|png|heic|webp)$/i.test(src);
+    });
+    const imageUri = image?.path || image?.uri || '';
+    if (imageUri && onSharedImage) {
+      onSharedImage(imageUri);
+      resetShareIntent();
+      return;
+    }
     const payload = shareIntent?.webUrl || shareIntent?.text || '';
+    // Lamoda отдаёт страницу только браузеру — разбор идёт на экране.
+    const lamoda = extractLamodaProductUrl(payload);
+    if (lamoda && onSharedLamodaLink) {
+      onSharedLamodaLink(lamoda);
+      resetShareIntent();
+      return;
+    }
     void (async () => {
       const ok = await handleUrl(payload, true);
       resetShareIntent();
@@ -66,7 +92,7 @@ export function useIncomingWbProduct() {
         /* alert already shown */
       }
     })();
-  }, [hydrated, hasShareIntent, shareIntent, handleUrl, resetShareIntent]);
+  }, [hydrated, hasShareIntent, shareIntent, handleUrl, resetShareIntent, onSharedImage, onSharedLamodaLink]);
 
   useEffect(() => {
     if (!hydrated) return;
