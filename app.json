@@ -55,10 +55,12 @@
           "iosActivationRules": {
             "NSExtensionActivationSupportsText": true,
             "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
-            "NSExtensionActivationSupportsWebPageWithMaxCount": 1
+            "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
+            "NSExtensionActivationSupportsImageWithMaxCount": 3
           },
           "androidIntentFilters": [
-            "text/*"
+            "text/*",
+            "image/*"
           ],
           "androidMainActivityAttributes": {
             "android:launchMode": "singleTask"
