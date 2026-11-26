@@ -315,6 +315,11 @@ export const ProductsExpandBlock = memo(function ProductsExpandBlock({
       ) : (
         <GestureDetector gesture={pan}>
           <View style={[styles.fill, styles.stripRow]}>
+            {products.length === 0 ? (
+              <View style={styles.emptyWrap}>
+                <Text style={styles.emptyText}>Тут будут ваши товары. Добавьте первый товар.</Text>
+              </View>
+            ) : (
             <GestureScrollView
               ref={stripRef}
               horizontal
@@ -335,6 +340,7 @@ export const ProductsExpandBlock = memo(function ProductsExpandBlock({
                 </View>
               ))}
             </GestureScrollView>
+            )}
           </View>
         </GestureDetector>
       )}
@@ -391,6 +397,14 @@ const ProductTile = memo(function ProductTile({
 });
 
 const styles = StyleSheet.create({
+  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    color: 'rgba(250,250,250,0.85)',
+    fontFamily: primerkaFontFamily,
+  },
   block: {
     position: 'absolute',
     left: 0,
