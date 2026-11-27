@@ -2237,10 +2237,6 @@ const styles = StyleSheet.create({
     top: 0,
   },
   productSheetWrap: {
-    // Панель товара обязана быть выше полосы луков и блока результата:
-    // иначе они рисуются поверх открытой формы добавления.
-    zIndex: 300,
-    elevation: 300,
     position: 'absolute',
     left: 0,
     right: 0,
@@ -2248,7 +2244,10 @@ const styles = StyleSheet.create({
     marginTop: -1,
     overflow: 'hidden',
     backgroundColor: 'transparent',
-    zIndex: 3,
+    // Панель товара обязана быть выше полосы луков и блока результата:
+    // иначе они рисуются поверх открытой формы добавления.
+    zIndex: 300,
+    elevation: 300,
   },
   productSheetWrapOpen: {
     shadowColor: '#000',
