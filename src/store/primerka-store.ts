@@ -65,7 +65,13 @@ import {
   tryonModelCatalog,
   tryonModelLabel,
 } from '@/lib/tryon-models';
-import { cacheLookImage, deleteCachedLook, deleteCachedPerson, getCachedLookUri } from '@/lib/look-media';
+import {
+  cacheLookImage,
+  deleteCachedLook,
+  deleteCachedPerson,
+  getCachedLookUri,
+  lookImageVersion,
+} from '@/lib/look-media';
 import type { LookCacheRow, Product, ProductCard, TryonModelOption } from '@/lib/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
@@ -660,7 +666,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       if (!e.combo_key) continue;
       // Адрес берём у сервера: в нём версия, иначе телефон перепроверяет картинку каждый раз.
       const remote = resolveMediaUrl(e.image_url) ?? lookCacheImageUrl(ph, e.combo_key);
-      const local = await getCachedLookUri(ph, e.combo_key);
+      // Локальную копию ищем строго той же версии: после перегенерации сервер
+      // отдаёт новый «?v=», и старая картинка на устройстве уже не подходит.
+      const local = await getCachedLookUri(ph, e.combo_key, lookImageVersion(remote));
       cache[e.combo_key] = {
         ...e,
         remote_url: remote,
@@ -1215,6 +1223,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       combo_key?: string;
       product_ids?: string[];
       image_url?: string;
+      cached?: boolean;
       person_hash: string;
     }) => {
       const combo = data.combo_key || ck;
@@ -1232,8 +1241,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
       });
       await writeUserValue(LS_PERSON_HASH, data.person_hash);
       // Свежий лук сразу кладём на устройство: серверный кэш может стать недоступен.
+      // Перерисованный лук качаем заново — на устройстве лежит прошлая версия.
       void (async () => {
-        const local = await cacheLookImage(data.person_hash, combo, remote);
+        const local = await cacheLookImage(data.person_hash, combo, remote, {
+          force: !data.cached,
+        });
         if (local) {
           const next = { ...get().lookCache };
           if (next[combo]) next[combo] = { ...next[combo], image_url: local };
@@ -1241,7 +1253,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         }
         void savePersistedLooks(data.person_hash, toPersistedLooks(get().lookCache));
       })();
-      get().showResultRow(row, row.combo_key);
+      // Сцена уже показывает этот лук, но картинка в ней другая: без refreshImage
+      // showResultRow оставил бы прежний кадр.
+      get().showResultRow(row, row.combo_key, { refreshImage: !data.cached });
     };
 
     const recoverFromCache = async () => {
