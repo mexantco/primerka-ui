@@ -244,7 +244,7 @@ function PrimerkaScreenBody({
     stageBox.w,
   ]);
 
-  // Непрочитанные ответы поддержки: цифра на плитке профиля.
+  // Непрочитанные ответы поддержки: цифра на плитке профиля и точка на его кнопке.
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -1261,6 +1261,7 @@ function PrimerkaScreenBody({
                 <GlassIconBtn
                   label="Профиль"
                   icon="person-outline"
+                  dot={supportUnread > 0}
                   onPress={() => {
                     setProfileStart('menu');
                     setProfileOpen(true);

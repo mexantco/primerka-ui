@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FrostedSurface } from '@/components/primerka/frosted-surface';
 import { ShimmerIcon } from '@/components/primerka/shimmer-icon';
 import { formatRuPhoneInput } from '@/lib/phone';
-import { primerkaFontFamily } from '@/theme/primerka';
+import { primerkaColors, primerkaFontFamily } from '@/theme/primerka';
 import { BalanceSection } from '@/components/primerka/profile/balance-section';
 import { InviteSection } from '@/components/primerka/profile/invite-section';
 import { SettingsSection } from '@/components/primerka/profile/settings-section';
@@ -294,7 +294,7 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 10,
     paddingHorizontal: 6,
-    backgroundColor: '#86efac',
+    backgroundColor: primerkaColors.supportBadge,
     alignItems: 'center',
     justifyContent: 'center',
   },

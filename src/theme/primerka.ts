@@ -24,6 +24,8 @@ export const primerkaColors = {
   /** Акцент интерфейса на тёмном стекле: сиреневая кромка и заливка кнопок. */
   accentSoft: '#c4b5fd',
   lookGreen: '#16a34a',
+  /** Метка непрочитанной поддержки: цифра в меню профиля и точка на его кнопке. */
+  supportBadge: '#86efac',
   detailBg: '#f8fafc',
   chipMeta: '#333333',
 };
