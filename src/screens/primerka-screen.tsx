@@ -1108,7 +1108,7 @@ function PrimerkaScreenBody({
         onOpenChange={onProductsOpenChange}
       />
 
-      {hasLooksBar ? (
+      {hasLooksBar && !panelOpen ? (
         <LooksExpandBlock
           expanded={looksGalleryOpen}
           progress={looksProgress}
@@ -1204,11 +1204,11 @@ function PrimerkaScreenBody({
             </Reanimated.View>
           ) : null}
           <View
-            style={styles.stageOverlay}
+            style={[styles.stageOverlay, panelOpen && styles.stageOverlayHidden]}
             onLayout={(e) => {
               stageOverlayH.current = e.nativeEvent.layout.height;
             }}
-            pointerEvents="box-none">
+            pointerEvents={panelOpen ? 'none' : 'box-none'}>
             <Reanimated.View style={stageChromeStyle} pointerEvents="box-none">
               <View style={styles.stageTextRow}>
                 {tryonFailComboKey === ck && tryonFailKind === 'moderation' && !hasCachedLook ? (
@@ -2237,6 +2237,10 @@ const styles = StyleSheet.create({
     top: 0,
   },
   productSheetWrap: {
+    // Панель товара обязана быть выше полосы луков и блока результата:
+    // иначе они рисуются поверх открытой формы добавления.
+    zIndex: 300,
+    elevation: 300,
     position: 'absolute',
     left: 0,
     right: 0,
@@ -2461,6 +2465,7 @@ const styles = StyleSheet.create({
     paddingTop: STAGE_OVERLAY_PAD_TOP,
     gap: 8,
   },
+  stageOverlayHidden: { opacity: 0 },
   stageTextRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
