@@ -72,7 +72,7 @@ import {
   getCachedLookUri,
   lookImageVersion,
 } from '@/lib/look-media';
-import type { LookCacheRow, Product, ProductCard, TryonModelOption } from '@/lib/types';
+import type { LookCacheRow, ModelPrices, Product, ProductCard, TryonModelOption } from '@/lib/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
@@ -224,6 +224,8 @@ type PrimerkaState = {
   credits: number | null;
   /** Цена лука в кредитах по числу вещей (основная модель) — для подсказки перед генерацией. */
   prices: Record<string, number> | null;
+  /** тот же прайс, но по моделям: выбранная модель может стоить дороже */
+  modelPrices: ModelPrices[] | null;
   /** Сколько вещей в луке разрешено. Приходит с балансом: это настройка админки,
    * поэтому до ответа сервера живёт значение по умолчанию, а не своё. */
   maxItems: number;
@@ -349,6 +351,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   tryonBusy: false,
   credits: null,
   prices: null,
+  modelPrices: null,
   maxItems: MAX_LOOK,
   needTopup: false,
 
@@ -401,6 +404,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         set({
           credits: balance.credits,
           prices: balance.price_sheet ?? null,
+          modelPrices: balance.model_prices ?? null,
           maxItems: balance.max_items ?? get().maxItems,
         });
       } catch {
@@ -1186,6 +1190,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         set({
           credits: balance.credits,
           prices: balance.price_sheet ?? get().prices,
+          modelPrices: balance.model_prices ?? get().modelPrices,
           maxItems: balance.max_items ?? get().maxItems,
         });
         const countKey = String(act.length);

@@ -15,6 +15,8 @@ type Props = {
   image?: number;
   /** Что прочитает скринридер: у иконочной кнопки подписи нет. */
   accessibilityLabel?: string;
+  /** Мелкая строка под подписью: сколько кредитов спишется за действие. */
+  hint?: string;
 };
 
 export function GlassBtn({
@@ -24,6 +26,7 @@ export function GlassBtn({
   iridescent,
   image,
   accessibilityLabel,
+  hint,
 }: Props) {
   const a11y = accessibilityLabel ?? label ?? 'Кнопка';
   return (
@@ -50,9 +53,16 @@ export function GlassBtn({
             accessibilityIgnoresInvertColors
           />
         ) : (
-          <Text style={styles.text} numberOfLines={2}>
-            {label}
-          </Text>
+          <>
+            <Text style={styles.text} numberOfLines={2}>
+              {label}
+            </Text>
+            {hint ? (
+              <Text style={styles.hint} numberOfLines={1}>
+                {hint}
+              </Text>
+            ) : null}
+          </>
         )}
       </Pressable>
     </FrostedSurface>
@@ -81,5 +91,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fafafa',
     textAlign: 'center',
+  },
+  hint: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 11,
+    fontWeight: '500',
+    color: 'rgba(250,250,250,0.72)',
+    textAlign: 'center',
+    marginTop: 1,
   },
 });

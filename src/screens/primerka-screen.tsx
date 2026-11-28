@@ -73,12 +73,13 @@ import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { GARMENT_SLOT_LABELS, garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
 import { productDisplayImage } from '@/lib/product-image';
-import type { LookCacheRow, Product, SavedPerson } from '@/lib/types';
+import type { LookCacheRow, ModelPrices, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import { extractProductUrl, isLamodaProductUrl } from '@/lib/wb-url';
 import { LamodaCardWebView, type ImportedCard } from '@/components/primerka/lamoda-card-webview';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
+import { creditsForLook, creditsHint } from '@/lib/credits';
 
 /**
  * Верхний отступ панели кнопок поверх кадра. Он же задаёт границу между зоной
@@ -541,6 +542,10 @@ function PrimerkaScreenBody({
   const hasCachedLook = !!(cached?.image_url || cached?.image_base64);
   const personOk = personOnServer;
   const showLookAction = personOk && ids.length > 0;
+  // Цена того же лука, что уйдёт на сервер: число вещей × прайс выбранной модели.
+  const lookCreditsHint = creditsHint(
+    creditsForLook(store.prices, store.modelPrices, store.tryonPrimaryModel, ids.length),
+  );
   const slotWarn = slotWarning();
 
   const openAddMode = useCallback(() => {
@@ -924,6 +929,8 @@ function PrimerkaScreenBody({
               onToggleTitle={onToggleTitleActive}
               onSelectImage={onSelectImageActive}
               prices={store.prices}
+              modelPrices={store.modelPrices}
+              model={store.tryonPrimaryModel}
               credits={store.credits}
             />
             </View>
@@ -1098,6 +1105,8 @@ function PrimerkaScreenBody({
               }}
               onSelectImage={(url) => active && selectProductImage(active.uid, url)}
               prices={store.prices}
+              modelPrices={store.modelPrices}
+              model={store.tryonPrimaryModel}
               credits={store.credits}
             />
           ) : null
@@ -1192,10 +1201,16 @@ function PrimerkaScreenBody({
           {showLookAction && !hideStageProductChrome ? (
             <Reanimated.View style={[styles.stageAction, stageChromeStyle]} pointerEvents="box-none">
               {hasCachedLook ? (
-                <GlassBtn label="Перегенерировать" disabled={tryonBusy} onPress={() => setRegenOpen(true)} />
+                <GlassBtn
+                  label="Перегенерировать"
+                  hint={lookCreditsHint}
+                  disabled={tryonBusy}
+                  onPress={() => setRegenOpen(true)}
+                />
               ) : (
                 <GlassBtn
                   label="Примерить"
+                  hint={lookCreditsHint}
                   iridescent
                   disabled={tryonBusy}
                   onPress={() => runTryonRequest()}
@@ -1290,6 +1305,7 @@ function PrimerkaScreenBody({
                 fill
                 small
                 label="Перегенерировать"
+                hint={lookCreditsHint}
                 onPress={() => {
                   setRegenOpen(false);
                   runTryonRequest({ bypassCache: true, promptExtra: regenExtra });
@@ -1889,6 +1905,8 @@ const ProductSheetFields = memo(function ProductSheetFields({
   onToggleTitle,
   onSelectImage,
   prices,
+  modelPrices,
+  model,
   credits,
 }: {
   compact: boolean;
@@ -1923,12 +1941,15 @@ const ProductSheetFields = memo(function ProductSheetFields({
   onToggleTitle: () => void;
   onSelectImage: (url: string) => void;
   prices: Record<string, number> | null;
+  modelPrices: ModelPrices[] | null;
+  model: string;
   credits: number | null;
 }) {
-  // Сколько списывается за текущий набор: цена приходит с сервера по числу вещей,
-  // а остаток — из стора, чтобы человек видел последствия до нажатия.
+  // Сколько списывается за текущий набор: цена приходит с сервера по числу вещей
+  // и выбранной модели, а остаток — из стора, чтобы человек видел последствия
+  // до нажатия. Ту же цифру показываем под подписью кнопки.
   const itemsCount = lookSelected.length;
-  const priceForItems = itemsCount ? Number(prices?.[String(itemsCount)] ?? 0) : 0;
+  const priceForItems = creditsForLook(prices, modelPrices, model, itemsCount);
   const lookCost =
     priceForItems > 0
       ? {
@@ -2034,14 +2055,17 @@ const ProductSheetFields = memo(function ProductSheetFields({
               <Text style={styles.siteLinkText}>Открыть товар на сайте</Text>
             </Pressable>
           ) : null}
-          {lookCost ? (
-            <Text style={styles.meta}>
-              Спишется {lookCost.credits} кредитов
-              {lookCost.left !== null ? ` · останется ${lookCost.left}` : ''}
-            </Text>
+          {lookCost && lookCost.left !== null ? (
+            <Text style={styles.meta}>После примерки останется {lookCost.left}</Text>
           ) : null}
           <View style={styles.btnRow}>
-            <Btn fill label="Примерить сразу" disabled={tryonBusy} onPress={onTryOn} />
+            <Btn
+              fill
+              label="Примерить сразу"
+              hint={creditsHint(priceForItems)}
+              disabled={tryonBusy}
+              onPress={onTryOn}
+            />
             <Btn
               fill
               secondary
@@ -2138,6 +2162,7 @@ function Btn({
   fill,
   accent,
   small,
+  hint,
 }: {
   label: string;
   onPress: () => void;
@@ -2149,6 +2174,8 @@ function Btn({
   small?: boolean;
   /** Акцентная заливка: главное действие раздела. */
   accent?: boolean;
+  /** Мелкая строка под подписью: сколько кредитов спишется за действие. */
+  hint?: string;
 }) {
   return (
     <Pressable
@@ -2175,6 +2202,18 @@ function Btn({
         ]}>
         {label}
       </Text>
+      {hint ? (
+        <Text
+          style={[
+            styles.btnHint,
+            (secondary || accent) && styles.btnHintOnLight,
+            danger && styles.btnHintDanger,
+            disabled && styles.btnTextDisabled,
+          ]}
+          numberOfLines={1}>
+          {hint}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -2523,6 +2562,9 @@ const styles = StyleSheet.create({
   btnFill: { flex: 1, minWidth: 0 },
   btnSmall: { paddingHorizontal: 10 },
   btnTextSmall: { fontSize: 12 },
+  btnHint: { color: 'rgba(250,250,250,0.7)', fontSize: 11, fontWeight: '500', marginTop: 1, ...font },
+  btnHintOnLight: { color: 'rgba(17,17,17,0.6)' },
+  btnHintDanger: { color: 'rgba(185,28,28,0.75)' },
   btnAccent: { flex: 1, minWidth: 0, backgroundColor: primerkaColors.accentSoft },
   btnTextAccent: { color: primerkaColors.primary },
   btnSecondary: { backgroundColor: primerkaColors.secondary },
