@@ -1945,16 +1945,15 @@ const ProductSheetFields = memo(function ProductSheetFields({
   model: string;
   credits: number | null;
 }) {
-  // Сколько списывается за текущий набор: цена приходит с сервера по числу вещей
-  // и выбранной модели, а остаток — из стора, чтобы человек видел последствия
-  // до нажатия. Ту же цифру показываем под подписью кнопки.
-  const itemsCount = lookSelected.length;
-  const priceForItems = creditsForLook(prices, modelPrices, model, itemsCount);
+  // «Примерить сразу» пересобирает лук из одной этой вещи (tryOnNow ставит
+  // lookSelected: [uid]), поэтому и цена — за лук из одной вещи, а не за текущий
+  // набор: иначе подпись врала бы, когда в луке уже несколько вещей или он пуст.
+  const tryOnPrice = creditsForLook(prices, modelPrices, model, 1);
   const lookCost =
-    priceForItems > 0
+    tryOnPrice > 0
       ? {
-          credits: priceForItems,
-          left: typeof credits === 'number' ? Math.max(0, credits - priceForItems) : null,
+          credits: tryOnPrice,
+          left: typeof credits === 'number' ? Math.max(0, credits - tryOnPrice) : null,
         }
       : null;
 
@@ -2062,7 +2061,7 @@ const ProductSheetFields = memo(function ProductSheetFields({
             <Btn
               fill
               label="Примерить сразу"
-              hint={creditsHint(priceForItems)}
+              hint={creditsHint(tryOnPrice)}
               disabled={tryonBusy}
               onPress={onTryOn}
             />
