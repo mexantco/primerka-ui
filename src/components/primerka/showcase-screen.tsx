@@ -281,13 +281,23 @@ function ShowcaseDetail({
 
 function ProductRow({ product }: { product: ShowcaseProduct }) {
   const uri = resolveMediaUrl(product.image_url);
+  // Снимок вещи хранит ссылку картинки, а она может умереть: товар снят с продажи,
+  // CDN маркетплейса удалил файл, или у автора была картинка-строка base64. Тогда
+  // показываем силуэт вместо пустой серой клетки — так видно, что картинки нет.
+  const [failed, setFailed] = useState(false);
   const open = () => {
     if (!product.url) return;
     Linking.openURL(product.url).catch(() => showToast('Не удалось открыть ссылку'));
   };
   return (
     <Pressable onPress={open} disabled={!product.url} style={styles.product}>
-      {uri ? <Image source={{ uri }} style={styles.productImg} /> : <View style={styles.productImg} />}
+      {uri && !failed ? (
+        <Image source={{ uri }} style={styles.productImg} onError={() => setFailed(true)} />
+      ) : (
+        <View style={[styles.productImg, styles.productImgEmpty]}>
+          <Ionicons name="shirt-outline" size={20} color="rgba(250,250,250,0.45)" />
+        </View>
+      )}
       <View style={{ flex: 1 }}>
         <Text style={styles.productTitle} numberOfLines={2}>
           {product.title}
@@ -389,6 +399,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
   productImg: { width: 64, height: 80, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)' },
+  productImgEmpty: { alignItems: 'center', justifyContent: 'center' },
   productTitle: { fontFamily: primerkaFontFamily, fontSize: 14, color: '#fafafa' },
   productLink: { fontFamily: primerkaFontFamily, fontSize: 12, color: 'rgba(250,250,250,0.6)', marginTop: 4 },
 });
