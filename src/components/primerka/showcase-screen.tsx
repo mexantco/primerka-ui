@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -31,19 +31,33 @@ type Frame =
 
 type Props = {
   onClose: () => void;
+  /**
+   * Системная «назад» доходит до нас через родительский Modal (onRequestClose):
+   * слушатели BackHandler под открытым Modal на Android не вызываются. Отдаём
+   * родителю свой шаг назад, иначе кнопка закрывала бы всю выставку, а не кадр.
+   */
+  backRef?: MutableRefObject<(() => void) | null>;
 };
 
-export function ShowcaseScreen({ onClose }: Props) {
+export function ShowcaseScreen({ onClose, backRef }: Props) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [stack, setStack] = useState<Frame[]>([{ kind: 'grid' }]);
   const [sort, setSort] = useState<Sort>('feed');
   const frame = stack[stack.length - 1];
 
-  const back = () => {
+  const back = useCallback(() => {
     if (stack.length > 1) setStack((s) => s.slice(0, -1));
     else onClose();
-  };
+  }, [onClose, stack.length]);
+
+  useEffect(() => {
+    if (!backRef) return;
+    backRef.current = back;
+    return () => {
+      backRef.current = null;
+    };
+  }, [back, backRef]);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>

@@ -174,6 +174,9 @@ function PrimerkaScreenBody({
   const [regenOpen, setRegenOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
+  // Шаг назад внутри выставки: аппаратная кнопка должна сначала вернуть из
+  // лука на сетку, и только потом закрывать саму выставку.
+  const showcaseBack = useRef<(() => void) | null>(null);
   const [publishedLooks, setPublishedLooks] = useState<Set<string>>(new Set());
   /** В какой раздел открыть шит профиля (после 402 — сразу баланс). */
   const [profileStart, setProfileStart] = useState<'menu' | 'balance' | 'invite' | 'support' | 'settings'>(
@@ -1414,8 +1417,12 @@ function PrimerkaScreenBody({
         visible={showcaseOpen}
         animationType="slide"
         statusBarTranslucent
-        onRequestClose={() => setShowcaseOpen(false)}>
-        <ShowcaseScreen onClose={() => setShowcaseOpen(false)} />
+        onRequestClose={() => {
+          const step = showcaseBack.current;
+          if (step) step();
+          else setShowcaseOpen(false);
+        }}>
+        <ShowcaseScreen onClose={() => setShowcaseOpen(false)} backRef={showcaseBack} />
       </Modal>
       {/* Шит профиля: меню и все разделы (баланс, приглашение, поддержка,
           настройки) внутри одного стекла. Шит сосед SafeAreaView: нужен
