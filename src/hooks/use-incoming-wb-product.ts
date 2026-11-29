@@ -4,18 +4,18 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { useConfirm } from '@/components/primerka/confirm-sheet';
 import { toastErrorText } from '@/lib/api-message';
-import { extractLamodaProductUrl, extractWildberriesProductUrl } from '@/lib/wb-url';
+import { extractProductUrl, extractWildberriesProductUrl, webviewMarketplaceFor } from '@/lib/wb-url';
 import { usePrimerkaStore } from '@/store/primerka-store';
 
-/** Обработка «Поделиться» из WB и открытия ссылок catalog/*. */
+/** Обработка «Поделиться» из маркетплейсов и открытия ссылок catalog/*. */
 type SharedHandlers = {
   /** Из галереи пришла картинка: экран сам спросит, товар это или фото человека. */
   onSharedImage?: (uri: string) => void;
-  /** Ссылка Lamoda: её разбирает скрытый WebView на экране, а не сервер. */
-  onSharedLamodaLink?: (url: string) => void;
+  /** Ссылка Lamoda или Ozon: её разбирает скрытый WebView на экране, а не сервер. */
+  onSharedCardLink?: (url: string) => void;
 };
 
-export function useIncomingWbProduct({ onSharedImage, onSharedLamodaLink }: SharedHandlers = {}) {
+export function useIncomingWbProduct({ onSharedImage, onSharedCardLink }: SharedHandlers = {}) {
   const { hasShareIntent, shareIntent, resetShareIntent, error } = useShareIntentContext();
   const resolveNewProduct = usePrimerkaStore((s) => s.resolveNewProduct);
   const hydrated = usePrimerkaStore((s) => s.hydrated);
@@ -25,12 +25,18 @@ export function useIncomingWbProduct({ onSharedImage, onSharedLamodaLink }: Shar
 
   const handleUrl = useCallback(
     async (raw: string | null | undefined, fromShare = false) => {
+      // Lamoda и Ozon отдают страницу только браузеру: их разбирает экран, до
+      // сервера карточка не доходит. Решение общее для шеринга и deep link.
+      if (onSharedCardLink && webviewMarketplaceFor(raw)) {
+        onSharedCardLink(extractProductUrl(raw) ?? (raw ?? '').trim());
+        return true;
+      }
       const url = extractWildberriesProductUrl(raw);
       if (!url) {
         if (fromShare && raw?.trim()) {
           confirm({
             title: 'Не та ссылка',
-            message: 'Сейчас из «Поделиться» принимаем только товары Wildberries (ссылка на catalog/…).',
+            message: 'Из «Поделиться» принимаем товары Wildberries, Lamoda и Ozon.',
             buttons: [{ label: 'Понятно' }],
           });
         }
@@ -54,7 +60,7 @@ export function useIncomingWbProduct({ onSharedImage, onSharedLamodaLink }: Shar
         busy.current = false;
       }
     },
-    [confirm, resolveNewProduct],
+    [confirm, onSharedCardLink, resolveNewProduct],
   );
 
   useEffect(() => {
@@ -78,13 +84,6 @@ export function useIncomingWbProduct({ onSharedImage, onSharedLamodaLink }: Shar
       return;
     }
     const payload = shareIntent?.webUrl || shareIntent?.text || '';
-    // Lamoda отдаёт страницу только браузеру — разбор идёт на экране.
-    const lamoda = extractLamodaProductUrl(payload);
-    if (lamoda && onSharedLamodaLink) {
-      onSharedLamodaLink(lamoda);
-      resetShareIntent();
-      return;
-    }
     void (async () => {
       const ok = await handleUrl(payload, true);
       resetShareIntent();
@@ -92,7 +91,7 @@ export function useIncomingWbProduct({ onSharedImage, onSharedLamodaLink }: Shar
         /* alert already shown */
       }
     })();
-  }, [hydrated, hasShareIntent, shareIntent, handleUrl, resetShareIntent, onSharedImage, onSharedLamodaLink]);
+  }, [hydrated, hasShareIntent, shareIntent, handleUrl, resetShareIntent, onSharedImage]);
 
   useEffect(() => {
     if (!hydrated) return;

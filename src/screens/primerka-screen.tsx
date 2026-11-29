@@ -835,12 +835,12 @@ function PrimerkaScreenBody({
   );
 
   // Ссылка из шеринга идёт тем же путём, что и вставленная в поле.
-  const onSharedLamodaLink = useCallback((url: string) => {
+  const onSharedCardLink = useCallback((url: string) => {
     const marketplace = webviewMarketplaceFor(url);
     if (marketplace) setCardImport({ url, marketplace });
   }, []);
 
-  useIncomingWbProduct({ onSharedImage, onSharedLamodaLink });
+  useIncomingWbProduct({ onSharedImage, onSharedCardLink });
 
   const onAddManualChrome = useCallback(async () => {
     if (!manualImageUri) return;
