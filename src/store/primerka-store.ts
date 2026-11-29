@@ -32,7 +32,7 @@ import {
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
 import { MAX_LOOK, TRYON_FETCH_MS, getApiBase } from '@/lib/config';
-import type { ImportedCard } from '@/components/primerka/lamoda-card-webview';
+import type { ImportedCard } from '@/components/primerka/card-import-webview';
 import { isProviderNoImageError, isTransientTryonError } from '@/lib/api-message';
 import { describeError } from '@/lib/errors';
 import { showToast } from '@/components/primerka/toast';

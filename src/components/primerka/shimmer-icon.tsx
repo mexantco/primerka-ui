@@ -29,10 +29,10 @@ const MaskedView = MaskedViewBase as unknown as ComponentType<{
 }>;
 
 /** Ширина полосы блика: тонкий отблеск, а не заливка. */
-const BAR_WIDTH = 3;
+const BAR_WIDTH = 2;
 /** Наклон полосы — «косая», как свет по стеклу. */
 const BAR_TILT_DEG = 16;
-const SWEEP_MS = 620;
+const SWEEP_MS = 1500;
 const DIM_MS = 140;
 const RESTORE_MS = 260;
 /** Насколько иконка притухает, пока по ней идёт блик. */

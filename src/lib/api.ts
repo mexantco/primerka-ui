@@ -526,6 +526,30 @@ export async function resolveProductId(productId: string) {
  * поэтому JSON-LD снимает WebView на устройстве, а сервер доводит его
  * до обычного товара.
  */
+/**
+ * Трасса с устройства в файл на сервере: приложение ставится APK-ом, Metro и
+ * logcat рядом не всегда есть, а по шагам видно, где встал разбор карточки.
+ * Ничего не возвращает и не бросает: диагностика не должна ломать импорт.
+ */
+export async function sendClientLog(
+  tag: string,
+  entries: Record<string, unknown>[],
+): Promise<void> {
+  if (!entries.length) return;
+  try {
+    await fetch(
+      apiUrl('/api/client-log'),
+      authInit({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag, entries: entries.slice(-100) }),
+      }),
+    );
+  } catch {
+    /* нет связи — трасса осталась в консоли */
+  }
+}
+
 export async function importProductCard(card: Record<string, unknown>) {
   const r = await fetch(apiUrl('/api/products/import'), {
     method: 'POST',

@@ -67,6 +67,7 @@ import {
   personImageUrl,
   publishShowcase,
   resolveMediaUrl,
+  sendClientLog,
   unpublishShowcase,
 } from '@/lib/api';
 import { comboKey } from '@/lib/combo';
@@ -75,8 +76,17 @@ import { GARMENT_SLOT_LABELS, garmentSlotForProduct, slotLabelRu } from '@/lib/g
 import { productDisplayImage } from '@/lib/product-image';
 import type { LookCacheRow, ModelPrices, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
-import { extractProductUrl, isLamodaProductUrl } from '@/lib/wb-url';
-import { LamodaCardWebView, type ImportedCard } from '@/components/primerka/lamoda-card-webview';
+import {
+  extractProductUrl,
+  MARKETPLACE_LABEL,
+  webviewMarketplaceFor,
+  type WebviewMarketplace,
+} from '@/lib/wb-url';
+import {
+  CardImportWebView,
+  type CardImportTrace,
+  type ImportedCard,
+} from '@/components/primerka/card-import-webview';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaColors, primerkaFontFamily, primerkaLayout } from '@/theme/primerka';
 import { creditsForLook, creditsHint } from '@/lib/credits';
@@ -186,7 +196,9 @@ function PrimerkaScreenBody({
   const [regenExtra, setRegenExtra] = useState('');
   const [addUrl, setAddUrl] = useState('');
   /** Ссылка Lamoda, которую сейчас разбирает скрытый WebView. */
-  const [cardImport, setCardImport] = useState<string | null>(null);
+  const [cardImport, setCardImport] = useState<
+    { url: string; marketplace: WebviewMarketplace } | null
+  >(null);
   const [addManualOpen, setAddManualOpen] = useState(false);
   const [manualLink, setManualLink] = useState('');
   /** Категория для ручного добавления и для карточки уже добавленного товара. */
@@ -736,34 +748,56 @@ function PrimerkaScreenBody({
 
   const active = products.find((p) => p.uid === activeUid);
 
+  // Трасса разбора карточки копится в компоненте и уезжает на сервер целиком:
+  // по ней видно, на каком шаге встало — страница, челлендж или разметка.
+  const sendTrace = useCallback(
+    (marketplace: WebviewMarketplace, trace: CardImportTrace[]) => {
+      void sendClientLog(`card-import:${marketplace}`, trace);
+    },
+    [],
+  );
+
   const onImportedCard = useCallback(
-    (card: ImportedCard) => {
-      const url = cardImport;
+    (card: ImportedCard, trace: CardImportTrace[]) => {
+      const url = cardImport?.url;
       setCardImport(null);
+      sendTrace(card.marketplace, trace);
       if (!url) return;
       void importNewProduct(url, card).catch((e) => showToast(e));
     },
-    [cardImport, importNewProduct],
+    [cardImport, importNewProduct, sendTrace],
   );
 
-  const onImportFailed = useCallback((reason: string) => {
-    setCardImport(null);
-    showToast(
-      reason === 'timeout'
-        ? 'Lamoda не отдала карточку за 20 секунд — добавьте фото вещи вручную'
-        : 'Не удалось получить товар по ссылке — добавьте фото вещи вручную',
-    );
-  }, []);
+  const onImportFailed = useCallback(
+    (reason: string, trace: CardImportTrace[]) => {
+      const marketplace = cardImport?.marketplace ?? 'lamoda';
+      const label = MARKETPLACE_LABEL[marketplace];
+      setCardImport(null);
+      sendTrace(marketplace, trace);
+      const lastDiag = String(trace[trace.length - 1]?.lastDiag ?? '');
+      showToast(
+        reason === 'network'
+          ? `${label}: страница не открылась — проверьте связь`
+          : reason.startsWith('http:')
+            ? `${label} ответил ${reason.slice(5)} — карточку не отдал, добавьте фото вручную`
+            : lastDiag.includes('ldjson":0')
+              ? `${label}: страница открылась, но разметки товара в ней нет — добавьте фото вручную`
+              : `${label} не отдал карточку за 25 секунд — добавьте фото вручную`,
+      );
+    },
+    [cardImport, sendTrace],
+  );
 
   const onResolveCard = useCallback(() => {
     const raw = addUrl.trim();
     if (!raw) return;
     // Из чужого приложения ссылка приходит с текстом вокруг («Смотри, что
-    // нашла: https://…») — на разбор уходит только сама ссылка.
+    // нашла: https://...») — на разбор уходит только сама ссылка.
     const url = extractProductUrl(raw) ?? raw;
-    // Lamoda отдаёт страницу только браузеру: разбираем её скрытым WebView.
-    if (isLamodaProductUrl(url)) {
-      setCardImport(url);
+    // Lamoda и Ozon отдают страницу только браузеру: разбираем её WebView.
+    const marketplace = webviewMarketplaceFor(url);
+    if (marketplace) {
+      setCardImport({ url, marketplace });
       return;
     }
     void resolveNewProduct(url);
@@ -800,8 +834,11 @@ function PrimerkaScreenBody({
     [confirm],
   );
 
-  // Ссылка Lamoda из шеринга идёт тем же путём, что и вставленная в поле.
-  const onSharedLamodaLink = useCallback((url: string) => setCardImport(url), []);
+  // Ссылка из шеринга идёт тем же путём, что и вставленная в поле.
+  const onSharedLamodaLink = useCallback((url: string) => {
+    const marketplace = webviewMarketplaceFor(url);
+    if (marketplace) setCardImport({ url, marketplace });
+  }, []);
 
   useIncomingWbProduct({ onSharedImage, onSharedLamodaLink });
 
@@ -1409,9 +1446,18 @@ function PrimerkaScreenBody({
             : undefined
         }
       />
-      <FullscreenLoader visible={cardImport !== null} label="получаем товар" />
+      <FullscreenLoader
+        visible={cardImport !== null}
+        label={cardImport ? `получаем товар · ${MARKETPLACE_LABEL[cardImport.marketplace]}` : 'получаем товар'}
+      />
       {cardImport ? (
-        <LamodaCardWebView url={cardImport} onCard={onImportedCard} onError={onImportFailed} />
+        <CardImportWebView
+          url={cardImport.url}
+          marketplace={cardImport.marketplace}
+          timeoutMs={25_000}
+          onCard={onImportedCard}
+          onError={onImportFailed}
+        />
       ) : null}
       <Modal
         visible={showcaseOpen}
