@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { useMinAppVersion } from '@/hooks/use-min-app-version';
-import type { AuthSession } from '@/lib/api';
+import { deleteAccount, type AuthSession } from '@/lib/api';
 import { dbg } from '@/lib/debug-log';
 import { clearSession, loadSession, saveSession } from '@/lib/session';
 import { setStorageScope } from '@/lib/storage';
@@ -85,16 +85,25 @@ export default function Home() {
     );
   }
 
+  // Локальный выход одинаков для «Выхода» и для удаления профиля: после удаления
+  // токен на сервере уже мёртв, поэтому порядок «сначала API, потом чистка».
+  const signOutLocally = (phone: string) => {
+    dbg('session:signout', { phone });
+    setStorageScope(null);
+    setEntered(false);
+    setSession(null);
+    usePrimerkaStore.getState().resetUserData();
+    void clearSession();
+  };
+
   return (
     <PrimerkaScreen
       accountPhone={session.phone}
-      onSignOut={() => {
-        dbg('session:signout', { phone: session.phone });
-        setStorageScope(null);
-        setEntered(false);
-        setSession(null);
-        usePrimerkaStore.getState().resetUserData();
-        void clearSession();
+      onSignOut={() => signOutLocally(session.phone)}
+      onDeleteAccount={async () => {
+        await deleteAccount();
+        dbg('session:account-deleted', { phone: session.phone });
+        signOutLocally(session.phone);
       }}
     />
   );

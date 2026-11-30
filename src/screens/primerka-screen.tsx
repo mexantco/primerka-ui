@@ -99,6 +99,8 @@ const STAGE_OVERLAY_PAD_TOP = 28;
 
 export function PrimerkaScreen(props: {
   onSignOut: () => void;
+  /** Мягкое удаление профиля: сервер закрывает вход, приложение разлогинивается. */
+  onDeleteAccount: () => Promise<void>;
   accountPhone?: string | null;
 }) {
   // ConfirmHost снаружи хуков: иначе useConfirm() берёт пустой контекст и
@@ -114,9 +116,11 @@ export function PrimerkaScreen(props: {
 
 function PrimerkaScreenBody({
   onSignOut,
+  onDeleteAccount,
   accountPhone,
 }: {
   onSignOut: () => void;
+  onDeleteAccount: () => Promise<void>;
   accountPhone?: string | null;
 }) {
   const confirm = useConfirm();
@@ -1484,6 +1488,21 @@ function PrimerkaScreenBody({
         supportUnread={supportUnread}
         account={accountPhone}
         onUnreadChange={setSupportUnread}
+        onDeleteAccount={() => {
+          confirm({
+            title: 'Удалить профиль?',
+            message:
+              'Вход в аккаунт закроется на всех устройствах, и войти снова не получится. Данные (луки, товары, баланс) останутся на сервере — вернуть доступ сможет только поддержка.',
+            buttons: [
+              { label: 'Отмена', tone: 'secondary' },
+              {
+                label: 'Удалить профиль',
+                tone: 'danger',
+                onPress: () => void onDeleteAccount(),
+              },
+            ],
+          });
+        }}
         onResetData={() => {
           void (async () => {
             const { removed } = await resetAccountLocalData();

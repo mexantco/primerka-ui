@@ -369,7 +369,7 @@ export type AuthSession = {
 
 export type AuthCompletePending = {
   success: false;
-  status: 'pending' | 'awaiting_contact' | 'expired' | 'failed' | 'not_found';
+  status: 'pending' | 'awaiting_contact' | 'expired' | 'failed' | 'not_found' | 'deleted';
   error?: string;
 };
 
@@ -502,6 +502,15 @@ export async function lookIsCached(phash: string, comboKey: string): Promise<boo
     authInit(),
   );
   return r.ok;
+}
+
+/**
+ * Мягкое удаление профиля: сервер закрывает вход, данные остаются.
+ * Токен после вызова уже недействителен — приложение обязано разлогиниться.
+ */
+export async function deleteAccount(): Promise<void> {
+  const r = await fetch(apiUrl('/api/account'), authInit({ method: 'DELETE' }));
+  await parseJson(r);
 }
 
 export async function deleteLook(phash: string, comboKey: string): Promise<void> {

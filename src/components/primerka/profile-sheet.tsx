@@ -61,6 +61,8 @@ type Props = {
   account?: string | null;
   /** Сброс локальных данных аккаунта (в разделе настроек). */
   onResetData?: () => void;
+  /** Мягкое удаление профиля: подтверждение спрашивает экран. */
+  onDeleteAccount?: () => void;
   /** Сколько обращений с непрочитанным ответом. */
   supportUnread?: number;
   /** Поддержка сообщила новый счётчик непрочитанных. */
@@ -86,6 +88,7 @@ export function ProfileSheet({
   onSignOut,
   account,
   onResetData,
+  onDeleteAccount,
   supportUnread = 0,
   onUnreadChange,
   startSection = 'menu',
@@ -205,7 +208,9 @@ export function ProfileSheet({
       {section === 'balance' ? <BalanceSection onClose={onClose} /> : null}
       {section === 'invite' ? <InviteSection onClose={onClose} /> : null}
       {section === 'support' ? <SupportSection onUnreadChange={onUnreadChange} /> : null}
-      {section === 'settings' ? <SettingsSection onResetData={onResetData} /> : null}
+      {section === 'settings' ? (
+        <SettingsSection onResetData={onResetData} onDeleteAccount={onDeleteAccount} />
+      ) : null}
       {section === 'about' ? <AboutSection /> : null}
     </View>
   );

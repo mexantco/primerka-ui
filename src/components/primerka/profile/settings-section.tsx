@@ -8,13 +8,15 @@ import { primerkaFontFamily } from '@/theme/primerka';
 type Props = {
   /** Сброс локальных данных аккаунта (товары и фото на телефоне). */
   onResetData?: () => void;
+  /** Мягкое удаление профиля: подтверждение спрашивает экран. */
+  onDeleteAccount?: () => void;
 };
 
 /**
  * Настройки: основная и альтернативная модель примерки.
  * Секция внутри шита профиля — без своего стекла.
  */
-export function SettingsSection({ onResetData }: Props) {
+export function SettingsSection({ onResetData, onDeleteAccount }: Props) {
   const catalog = usePrimerkaStore((s) => s.tryonModelCatalog);
   const primary = usePrimerkaStore((s) => s.tryonPrimaryModel);
   const alt = usePrimerkaStore((s) => s.tryonAltModel);
@@ -98,6 +100,24 @@ export function SettingsSection({ onResetData }: Props) {
             <Text style={styles.dangerText}>Сбросить данные на устройстве</Text>
           </Pressable>
         ) : null}
+
+        {onDeleteAccount ? (
+          <>
+            <Text style={[styles.section, styles.sectionSpaced]}>Удаление профиля</Text>
+            <Text style={styles.hint}>
+              Вход в аккаунт закроется, данные останутся на сервере. Вернуть вход сможет только
+              поддержка.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Удалить профиль"
+              onPress={onDeleteAccount}
+              style={({ pressed }) => [styles.deleteAccountBtn, pressed && styles.optionPressed]}>
+              <Ionicons name="person-remove-outline" size={16} color="#b91c1c" />
+              <Text style={styles.deleteAccountText}>Удалить профиль</Text>
+            </Pressable>
+          </>
+        ) : null}
       </ScrollView>
 
       {saving ? <ActivityIndicator color="#fafafa" style={styles.saving} /> : null}
@@ -171,6 +191,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#fca5a5',
+  },
+  deleteAccountBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#fef2f2',
+  },
+  deleteAccountText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#b91c1c',
   },
   saving: { position: 'absolute', right: 12, top: 12 },
 });
