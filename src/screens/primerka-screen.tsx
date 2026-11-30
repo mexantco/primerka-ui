@@ -1013,7 +1013,7 @@ function PrimerkaScreenBody({
                   )
                 ) : (
                   <View style={styles.placeholderWrap}>
-                    {stageImageUri ? (
+                    {stageImageUri && personOk ? (
                       <Text style={styles.placeholder}>Загрузка кадра...</Text>
                     ) : (
                       <>
