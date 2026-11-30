@@ -276,18 +276,19 @@ function PrimerkaScreenBody({
     };
   }, [profileOpen]);
 
-  useEffect(() => {
-    let alive = true;
+  // Список публикаций спрашиваем заново и после удаления лука: сервер снимает
+  // публикацию вместе с луком, и локальный набор обязан это увидеть.
+  const refreshPublishedLooks = useCallback(() => {
     fetchMyShowcase()
       .then((items) => {
-        if (!alive) return;
         setPublishedLooks(new Set(items.map((item) => `${item.person_hash}|${item.combo_key}`)));
       })
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [personHash]);
+  }, []);
+
+  useEffect(() => {
+    refreshPublishedLooks();
+  }, [personHash, refreshPublishedLooks]);
 
   const currentLookKey =
     personHash && stageFocus !== '__original__' && lookCache[stageFocus] ? `${personHash}|${stageFocus}` : '';
@@ -347,13 +348,15 @@ function PrimerkaScreenBody({
             label: 'Удалить',
             tone: 'danger',
             onPress: () => {
-              void deleteCurrentLook().then(() => afterDelete?.());
+              void deleteCurrentLook()
+                .then(() => refreshPublishedLooks())
+                .then(() => afterDelete?.());
             },
           },
         ],
       });
     },
-    [confirm, deleteCurrentLook, lookCache, stageFocus],
+    [confirm, deleteCurrentLook, lookCache, refreshPublishedLooks, stageFocus],
   );
 
   // 402 от генерации — сервер сказал «пополните баланс», открываем раздел
