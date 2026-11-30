@@ -2,9 +2,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { LegalDocModal, type LegalDoc } from '@/components/primerka/legal-doc-modal';
-import { manualOtaCheck } from '@/hooks/use-ota-updates';
-import { LEGAL_OGRNIP, LEGAL_OWNER } from '@/lib/legal';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaFontFamily } from '@/theme/primerka';
 
@@ -23,7 +20,6 @@ export function SettingsSection({ onResetData }: Props) {
   const alt = usePrimerkaStore((s) => s.tryonAltModel);
   const setTryonModels = usePrimerkaStore((s) => s.setTryonModels);
   const [saving, setSaving] = useState(false);
-  const [legalDoc, setLegalDoc] = useState<LegalDoc | null>(null);
 
   const pick = async (kind: 'primary' | 'alt', id: string) => {
     if (saving) return;
@@ -92,15 +88,6 @@ export function SettingsSection({ onResetData }: Props) {
         </Text>
         {renderList('alt', alt)}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Проверить обновления"
-          onPress={() => void manualOtaCheck()}
-          style={({ pressed }) => [styles.updateBtn, pressed && styles.optionPressed]}>
-          <Ionicons name="cloud-download-outline" size={16} color="#fafafa" />
-          <Text style={styles.updateText}>Проверить обновления</Text>
-        </Pressable>
-
         {onResetData ? (
           <Pressable
             accessibilityRole="button"
@@ -111,35 +98,7 @@ export function SettingsSection({ onResetData }: Props) {
             <Text style={styles.dangerText}>Сбросить данные на устройстве</Text>
           </Pressable>
         ) : null}
-
-        <Text style={[styles.section, styles.sectionSpaced]}>Юридическая информация</Text>
-        <View style={styles.legal}>
-          <Text style={styles.legalLine}>{LEGAL_OWNER}</Text>
-          <Text style={styles.legalLine}>ОГРНИП: {LEGAL_OGRNIP}</Text>
-          <Text style={styles.legalHint}>
-            Приложение принимает оплату за кредиты на примерку. Вопросы по списаниям и возвратам —
-            в разделе «Поддержка».
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Пользовательское соглашение"
-            onPress={() => setLegalDoc('terms')}
-            style={({ pressed }) => [styles.docBtn, pressed && styles.optionPressed]}>
-            <Ionicons name="document-text-outline" size={16} color="rgba(250,250,250,0.75)" />
-            <Text style={styles.docText}>Пользовательское соглашение</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Политика конфиденциальности"
-            onPress={() => setLegalDoc('privacy')}
-            style={({ pressed }) => [styles.docBtn, pressed && styles.optionPressed]}>
-            <Ionicons name="shield-checkmark-outline" size={16} color="rgba(250,250,250,0.75)" />
-            <Text style={styles.docText}>Политика конфиденциальности</Text>
-          </Pressable>
-        </View>
       </ScrollView>
-
-      <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
 
       {saving ? <ActivityIndicator color="#fafafa" style={styles.saving} /> : null}
     </View>
@@ -207,67 +166,11 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(252,165,165,0.35)',
   },
-  updateBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 18,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  updateText: {
-    fontFamily: primerkaFontFamily,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#fafafa',
-  },
   dangerText: {
     fontFamily: primerkaFontFamily,
     fontSize: 13,
     fontWeight: '600',
     color: '#fca5a5',
-  },
-  legal: {
-    gap: 4,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: 'rgba(255,255,255,0.04)',
-  },
-  legalLine: {
-    fontFamily: primerkaFontFamily,
-    fontSize: 13,
-    lineHeight: 18,
-    color: 'rgba(250,250,250,0.85)',
-  },
-  legalHint: {
-    marginTop: 6,
-    fontFamily: primerkaFontFamily,
-    fontSize: 11,
-    lineHeight: 15,
-    color: 'rgba(250,250,250,0.5)',
-  },
-  docBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 10,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  docText: {
-    fontFamily: primerkaFontFamily,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#fafafa',
   },
   saving: { position: 'absolute', right: 12, top: 12 },
 });

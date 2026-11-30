@@ -16,13 +16,14 @@ import { formatRuPhoneInput } from '@/lib/phone';
 import { primerkaColors, primerkaFontFamily } from '@/theme/primerka';
 import { BalanceSection } from '@/components/primerka/profile/balance-section';
 import { InviteSection } from '@/components/primerka/profile/invite-section';
+import { AboutSection } from '@/components/primerka/profile/about-section';
 import { SettingsSection } from '@/components/primerka/profile/settings-section';
 import { SupportSection } from '@/components/primerka/profile/support-section';
 
-type Section = 'menu' | 'balance' | 'invite' | 'support' | 'settings';
+type Section = 'menu' | 'balance' | 'invite' | 'support' | 'settings' | 'about';
 
 type Tile = {
-  key: Section | 'about' | 'signout';
+  key: Section | 'signout';
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
@@ -50,6 +51,7 @@ const SECTION_TITLE: Partial<Record<Section, string>> = {
   invite: 'Пригласить',
   support: 'Поддержка',
   settings: 'Настройки',
+  about: 'О приложении',
 };
 
 type Props = {
@@ -130,13 +132,12 @@ export function ProfileSheet({
 
   if (!mounted) return null;
 
-  const openSection = (key: Section | 'about' | 'signout') => {
+  const openSection = (key: Section | 'signout') => {
     if (key === 'signout') {
       onClose();
       onSignOut();
       return;
     }
-    if (key === 'about') return;
     setSection(key);
   };
 
@@ -205,6 +206,7 @@ export function ProfileSheet({
       {section === 'invite' ? <InviteSection onClose={onClose} /> : null}
       {section === 'support' ? <SupportSection onUnreadChange={onUnreadChange} /> : null}
       {section === 'settings' ? <SettingsSection onResetData={onResetData} /> : null}
+      {section === 'about' ? <AboutSection /> : null}
     </View>
   );
 
