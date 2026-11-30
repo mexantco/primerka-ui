@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { manualOtaCheck } from '@/hooks/use-ota-updates';
+import { LEGAL_OGRNIP, LEGAL_OWNER } from '@/lib/legal';
 import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaFontFamily } from '@/theme/primerka';
 
@@ -108,6 +109,16 @@ export function SettingsSection({ onResetData }: Props) {
             <Text style={styles.dangerText}>Сбросить данные на устройстве</Text>
           </Pressable>
         ) : null}
+
+        <Text style={[styles.section, styles.sectionSpaced]}>Юридическая информация</Text>
+        <View style={styles.legal}>
+          <Text style={styles.legalLine}>{LEGAL_OWNER}</Text>
+          <Text style={styles.legalLine}>ОГРНИП: {LEGAL_OGRNIP}</Text>
+          <Text style={styles.legalHint}>
+            Приложение принимает оплату за кредиты на примерку. Полные условия — в соглашении и
+            политике на экране входа; вопросы по списаниям и возвратам — в разделе «Поддержка».
+          </Text>
+        </View>
       </ScrollView>
 
       {saving ? <ActivityIndicator color="#fafafa" style={styles.saving} /> : null}
@@ -198,6 +209,28 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#fca5a5',
+  },
+  legal: {
+    gap: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  legalLine: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    color: 'rgba(250,250,250,0.85)',
+  },
+  legalHint: {
+    marginTop: 6,
+    fontFamily: primerkaFontFamily,
+    fontSize: 11,
+    lineHeight: 15,
+    color: 'rgba(250,250,250,0.5)',
   },
   saving: { position: 'absolute', right: 12, top: 12 },
 });
