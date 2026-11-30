@@ -4,7 +4,7 @@ export const LEGAL_DATE = '20 ноября 2026 г.';
 
 /** Владелец приложения. Один источник для настроек и обоих документов. */
 export const LEGAL_OWNER = 'ИП Скоробогатов Виталий Геннадьевич';
-export const LEGAL_OGRNIP = 'OP1ZZ790A8dsJXRkAU197ffldVH2';
+export const LEGAL_OGRNIP = '325246800077542';
 
 export const LEGAL_TERMS = `ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ
 Редакция от ${LEGAL_DATE}

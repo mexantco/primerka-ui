@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { LegalDocModal, type LegalDoc } from '@/components/primerka/legal-doc-modal';
 import { manualOtaCheck } from '@/hooks/use-ota-updates';
 import { LEGAL_OGRNIP, LEGAL_OWNER } from '@/lib/legal';
 import { usePrimerkaStore } from '@/store/primerka-store';
@@ -22,6 +23,7 @@ export function SettingsSection({ onResetData }: Props) {
   const alt = usePrimerkaStore((s) => s.tryonAltModel);
   const setTryonModels = usePrimerkaStore((s) => s.setTryonModels);
   const [saving, setSaving] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDoc | null>(null);
 
   const pick = async (kind: 'primary' | 'alt', id: string) => {
     if (saving) return;
@@ -115,11 +117,29 @@ export function SettingsSection({ onResetData }: Props) {
           <Text style={styles.legalLine}>{LEGAL_OWNER}</Text>
           <Text style={styles.legalLine}>ОГРНИП: {LEGAL_OGRNIP}</Text>
           <Text style={styles.legalHint}>
-            Приложение принимает оплату за кредиты на примерку. Полные условия — в соглашении и
-            политике на экране входа; вопросы по списаниям и возвратам — в разделе «Поддержка».
+            Приложение принимает оплату за кредиты на примерку. Вопросы по списаниям и возвратам —
+            в разделе «Поддержка».
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Пользовательское соглашение"
+            onPress={() => setLegalDoc('terms')}
+            style={({ pressed }) => [styles.docBtn, pressed && styles.optionPressed]}>
+            <Ionicons name="document-text-outline" size={16} color="rgba(250,250,250,0.75)" />
+            <Text style={styles.docText}>Пользовательское соглашение</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Политика конфиденциальности"
+            onPress={() => setLegalDoc('privacy')}
+            style={({ pressed }) => [styles.docBtn, pressed && styles.optionPressed]}>
+            <Ionicons name="shield-checkmark-outline" size={16} color="rgba(250,250,250,0.75)" />
+            <Text style={styles.docText}>Политика конфиденциальности</Text>
+          </Pressable>
         </View>
       </ScrollView>
+
+      <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
 
       {saving ? <ActivityIndicator color="#fafafa" style={styles.saving} /> : null}
     </View>
@@ -231,6 +251,23 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
     color: 'rgba(250,250,250,0.5)',
+  },
+  docBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  docText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#fafafa',
   },
   saving: { position: 'absolute', right: 12, top: 12 },
 });
