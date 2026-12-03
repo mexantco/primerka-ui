@@ -508,6 +508,18 @@ export async function lookIsCached(phash: string, comboKey: string): Promise<boo
  * Мягкое удаление профиля: сервер закрывает вход, данные остаются.
  * Токен после вызова уже недействителен — приложение обязано разлогиниться.
  */
+/**
+ * Выход: сервер удаляет сессию, иначе выданный токен остаётся рабочим, даже
+ * если на телефоне его уже нет. Ошибку глотаем — выход не должен зависеть от сети.
+ */
+export async function endSession(): Promise<void> {
+  try {
+    await fetch(apiUrl('/api/session'), authInit({ method: 'DELETE' }));
+  } catch {
+    /* нет связи — токен доживёт до срока, на телефоне его всё равно нет */
+  }
+}
+
 export async function deleteAccount(): Promise<void> {
   const r = await fetch(apiUrl('/api/account'), authInit({ method: 'DELETE' }));
   await parseJson(r);
@@ -522,11 +534,14 @@ export async function deleteLook(phash: string, comboKey: string): Promise<void>
 }
 
 export async function resolveProductId(productId: string) {
-  const r = await fetch(apiUrl('/api/resolve-id'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ product_id: productId }),
-  });
+  const r = await fetch(
+    apiUrl('/api/resolve-id'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product_id: productId }),
+    }),
+  );
   return parseJson<Record<string, unknown>>(r);
 }
 
@@ -569,11 +584,14 @@ export async function importProductCard(card: Record<string, unknown>) {
 }
 
 export async function resolveProduct(url: string) {
-  const r = await fetch(apiUrl('/api/resolve'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
-  });
+  const r = await fetch(
+    apiUrl('/api/resolve'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    }),
+  );
   return parseJson<Record<string, unknown>>(r);
 }
 

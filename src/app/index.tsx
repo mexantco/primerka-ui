@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { useMinAppVersion } from '@/hooks/use-min-app-version';
-import { deleteAccount, type AuthSession } from '@/lib/api';
+import { deleteAccount, endSession, type AuthSession } from '@/lib/api';
 import { dbg } from '@/lib/debug-log';
 import { clearSession, loadSession, saveSession } from '@/lib/session';
 import { setStorageScope } from '@/lib/storage';
@@ -89,6 +89,8 @@ export default function Home() {
   // токен на сервере уже мёртв, поэтому порядок «сначала API, потом чистка».
   const signOutLocally = (phone: string) => {
     dbg('session:signout', { phone });
+    // Сессию гасим на сервере: локально забытый токен остался бы рабочим.
+    void endSession();
     setStorageScope(null);
     setEntered(false);
     setSession(null);
