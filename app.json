@@ -20,6 +20,7 @@
     "android": {
       "package": "ru.primerka.ui",
       "usesCleartextTraffic": true,
+      "allowBackup": false,
       "predictiveBackGestureEnabled": false,
       "intentFilters": [
         {
