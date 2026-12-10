@@ -1,6 +1,6 @@
 import { extractApiMessage } from '@/lib/api-message';
 import { dbg } from '@/lib/debug-log';
-import { getAuthToken } from '@/lib/auth-token';
+import { getAuthToken, notifySessionRejected } from '@/lib/auth-token';
 import { getApiBase } from '@/lib/config';
 import { File } from 'expo-file-system';
 
@@ -54,6 +54,9 @@ function authInit(init: RequestInit = {}): RequestInit {
 }
 
 async function parseJson<T>(r: Response): Promise<T> {
+  // Токен отправляли, а сервер его не принял: сессия мертва. Сообщаем об этом до
+  // разбора тела — реакция одна на все запросы приложения.
+  if (r.status === 401 && getAuthToken()) notifySessionRejected();
   const text = await r.text();
   let data = {} as T & { detail?: unknown };
   if (text) {
@@ -471,6 +474,24 @@ export async function setActivePersonOnServer(personHash: string): Promise<void>
 export async function fetchMe(): Promise<{ active_person_hash?: string | null }> {
   const r = await fetch(apiUrl('/api/auth/me'), authInit());
   return parseJson(r);
+}
+
+/**
+ * Проверка токена, который лежит в хранилище. Он живёт до своего срока и выглядит
+ * рабочим, даже если сервер его уже не признаёт — выход с другого устройства или
+ * удалённый профиль. `offline` — сервер не ответил: сессию не трогаем, приложение
+ * работает из кэша.
+ */
+export async function verifySession(): Promise<'ok' | 'dead' | 'offline'> {
+  let r: Response;
+  try {
+    r = await fetchWithTimeout(apiUrl('/api/auth/me'), authInit(), 8_000);
+  } catch {
+    return 'offline';
+  }
+  // 403 считаем тем же, что 401: у /api/auth/me нет другой причины отказать.
+  if (r.status === 401 || r.status === 403) return 'dead';
+  return r.ok ? 'ok' : 'offline';
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {

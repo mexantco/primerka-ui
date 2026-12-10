@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { useMinAppVersion } from '@/hooks/use-min-app-version';
-import { deleteAccount, endSession, type AuthSession } from '@/lib/api';
+import { deleteAccount, endSession, verifySession, type AuthSession } from '@/lib/api';
+import { setSessionRejectedHandler } from '@/lib/auth-token';
 import { dbg } from '@/lib/debug-log';
 import { clearSession, loadSession, saveSession } from '@/lib/session';
 import { setStorageScope } from '@/lib/storage';
@@ -24,6 +25,27 @@ export default function Home() {
   /** Вход пройден и данные приложения загружены — только тогда показываем экран. */
   const [entered, setEntered] = useState(false);
   const { outdated, minVersion } = useMinAppVersion();
+
+  /**
+   * Сессия мертва: сервер не принимает токен — выйти могли с другого устройства,
+   * профиль удалить, срок истечь. Гасим вход только локально: токен на сервере уже
+   * недействителен, стучаться туда нечем и незачем.
+   */
+  const dropDeadSession = useCallback((reason: string) => {
+    dbg('session:rejected', { reason });
+    setStorageScope(null);
+    setEntered(false);
+    setSession(null);
+    usePrimerkaStore.getState().resetUserData();
+    void clearSession();
+  }, []);
+
+  // 401 из любого запроса — тот же выход. Без этого человек остаётся на «вошедшем»
+  // экране, где ничего не работает, и покинуть его можно только кнопкой «Выход».
+  useEffect(() => {
+    setSessionRejectedHandler(() => dropDeadSession('401'));
+    return () => setSessionRejectedHandler(null);
+  }, [dropDeadSession]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,19 +70,27 @@ export default function Home() {
   // Данные грузим под экраном входа: раньше вход отдавал сессию сразу, основной
   // экран отрисовывался и висел со своей надписью «Загрузка…». Теперь круг с
   // индикатором на входе закрывает и запросы, и загрузку данных одним движением.
+  // Там же проверяем сам токен: в хранилище он переживает и выход, и удаление
+  // профиля, поэтому «вошедший» экран показываем только после ответа сервера.
   useEffect(() => {
     if (!ready || !session || entered) return;
     let alive = true;
     void Promise.all([
       usePrimerkaStore.getState().bootstrap().catch(() => {}),
+      verifySession(),
       new Promise((resolve) => setTimeout(resolve, LOADING_HOLD_MS)),
-    ]).then(() => {
-      if (alive) setEntered(true);
+    ]).then(([, state]) => {
+      if (!alive) return;
+      if (state === 'dead') {
+        dropDeadSession('startup');
+        return;
+      }
+      setEntered(true);
     });
     return () => {
       alive = false;
     };
-  }, [entered, ready, session]);
+  }, [dropDeadSession, entered, ready, session]);
 
   if (!ready) return <View style={{ flex: 1 }} />;
 
