@@ -575,11 +575,14 @@ export async function sendClientLog(
 }
 
 export async function importProductCard(card: Record<string, unknown>) {
-  const r = await fetch(apiUrl('/api/products/import'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ card }),
-  });
+  const r = await fetch(
+    apiUrl('/api/products/import'),
+    authInit({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card }),
+    }),
+  );
   return parseJson<Record<string, unknown>>(r);
 }
 
