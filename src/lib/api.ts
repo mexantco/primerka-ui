@@ -8,6 +8,8 @@ export { getApiBase } from '@/lib/config';
 import type {
   Balance,
   BalanceHistory,
+  EnhanceQuality,
+  EnhanceResult,
   ReferralStats,
   TopupInit,
   TopupStatus,
@@ -658,6 +660,29 @@ export type TryonOptions = {
   promptExtra?: string;
   signal?: AbortSignal;
 };
+
+export type EnhanceOptions = {
+  personHash?: string | null;
+  personFile?: Blob | File | null;
+  quality: EnhanceQuality;
+  signal?: AbortSignal;
+};
+
+/**
+ * Довести своё фото до качества съёмки зеркальной камерой. Результат приходит
+ * новым фото человека: сервер кладёт его в список «свои фото».
+ */
+export async function enhancePhoto(opts: EnhanceOptions) {
+  const fd = new FormData();
+  if (opts.personFile) fd.append('person', opts.personFile as Blob);
+  else if (opts.personHash) fd.append('person_hash', opts.personHash);
+  fd.append('quality', opts.quality);
+  const r = await fetch(
+    apiUrl('/api/enhance'),
+    authInit({ method: 'POST', body: fd, signal: opts.signal }),
+  );
+  return parseJson<EnhanceResult>(r);
+}
 
 export async function runTryon(opts: TryonOptions) {
   const fd = new FormData();

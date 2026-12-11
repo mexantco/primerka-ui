@@ -74,7 +74,7 @@ import { comboKey } from '@/lib/combo';
 import { describeError } from '@/lib/errors';
 import { GARMENT_SLOT_LABELS, garmentSlotForProduct, slotLabelRu } from '@/lib/garment';
 import { productDisplayImage } from '@/lib/product-image';
-import type { LookCacheRow, ModelPrices, Product, SavedPerson } from '@/lib/types';
+import type { EnhanceQuality, LookCacheRow, ModelPrices, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
 import {
   extractProductUrl,
@@ -178,6 +178,9 @@ function PrimerkaScreenBody({
     activatePerson,
     applyCroppedUpload,
     deleteSavedPerson,
+    enhancePerson,
+    enhanceBusy,
+    enhancePrices,
   } = store;
 
   const panelOpen = addMode || (detailOpen && !!activeUid);
@@ -186,6 +189,7 @@ function PrimerkaScreenBody({
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
+  const [enhanceOpen, setEnhanceOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   // Шаг назад внутри выставки: аппаратная кнопка должна сначала вернуть из
@@ -691,6 +695,29 @@ function PrimerkaScreenBody({
     closeAddPanel();
     closeProductPanel();
   }, [closeAddPanel, closeProductPanel]);
+
+  /**
+   * Восстановление кадра: 2K или 4K. Результат приходит новым фото человека,
+   * поэтому список «свои фото» перечитываем — иначе в выборе фото его не будет.
+   */
+  const runEnhance = useCallback(
+    async (quality: EnhanceQuality) => {
+      setEnhanceOpen(false);
+      const result = await enhancePerson(quality);
+      if (!result) return;
+      try {
+        setPersons(await fetchPersons());
+      } catch {
+        /* список перечитается при следующем открытии выбора фото */
+      }
+    },
+    [enhancePerson],
+  );
+
+  const enhanceHint = (quality: EnhanceQuality): string => {
+    const price = enhancePrices?.[quality];
+    return price ? `спишется ${price} кр.` : '';
+  };
 
   const openPicker = useCallback(async () => {
     setPersonPickerOpen(true);
@@ -1300,6 +1327,14 @@ function PrimerkaScreenBody({
                     onPressOut={() => setHoldOriginal(false)}
                   />
                 ) : null}
+                {personHash ? (
+                  <GlassIconBtn
+                    label="Качество камеры"
+                    icon="sparkles-outline"
+                    disabled={tryonBusy || enhanceBusy !== null}
+                    onPress={() => setEnhanceOpen(true)}
+                  />
+                ) : null}
                 {currentLookKey ? (
                   <GlassIconBtn
                     label={currentLookPublic ? 'Снять с выставки' : 'На выставку'}
@@ -1360,6 +1395,39 @@ function PrimerkaScreenBody({
                 }}
               />
               <Btn fill small label="Отмена" secondary onPress={() => setRegenOpen(false)} />
+            </View>
+          </FrostedSurface>
+        </View>
+      </Modal>
+      <Modal visible={enhanceOpen} transparent animationType="fade" statusBarTranslucent>
+        <View style={styles.modalRoot}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setEnhanceOpen(false)} />
+          <FrostedSurface borderRadius={16} intensity={42} style={styles.modalPanel}>
+            <Text style={[styles.modalTitle, styles.modalTitleLight]}>Качество камеры</Text>
+            <Text style={styles.enhanceText}>
+              Уберём шум и смазы, вернём ткань и кожу — кадр станет как с зеркальной камеры.
+              Поза, взгляд и одежда останутся прежними. Готовое фото появится в «своих фото».
+            </Text>
+            <View style={styles.btnRow}>
+              <Btn
+                fill
+                small
+                label="2K"
+                hint={enhanceHint('2k')}
+                disabled={enhanceBusy !== null}
+                onPress={() => void runEnhance('2k')}
+              />
+              <Btn
+                fill
+                small
+                label="4K"
+                hint={enhanceHint('4k')}
+                disabled={enhanceBusy !== null}
+                onPress={() => void runEnhance('4k')}
+              />
+            </View>
+            <View style={styles.btnRow}>
+              <Btn fill small label="Отмена" secondary onPress={() => setEnhanceOpen(false)} />
             </View>
           </FrostedSurface>
         </View>
@@ -1440,6 +1508,11 @@ function PrimerkaScreenBody({
           </FrostedSurface>
         </View>
       </Modal>
+      <FullscreenLoader
+        visible={enhanceBusy !== null}
+        label={`доводим кадр до качества камеры · ${enhanceBusy ?? ''}`}
+        hint="Это дольше примерки: кадр восстанавливается целиком."
+      />
       <FullscreenLoader
         visible={tryonBusy}
         label={
@@ -2662,6 +2735,14 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 16, fontWeight: '600', marginBottom: 12, ...font },
   modalTitleLight: { color: '#fafafa' },
+  // Пояснение к тарифам восстановления: тот же светлый текст, что и заголовок шита.
+  enhanceText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: 'rgba(250,250,250,0.82)',
+    marginBottom: 14,
+    ...font,
+  },
   personGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   personCell: { position: 'relative', width: 88 },
   personItem: {

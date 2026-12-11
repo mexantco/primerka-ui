@@ -14,6 +14,7 @@ import {
   pushProducts,
   cacheProductImage,
   deleteProductOnServer,
+  enhancePhoto,
   getBalance,
   importProductCard,
   lookIsCached,
@@ -72,7 +73,15 @@ import {
   getCachedLookUri,
   lookImageVersion,
 } from '@/lib/look-media';
-import type { LookCacheRow, ModelPrices, Product, ProductCard, TryonModelOption } from '@/lib/types';
+import type {
+  EnhanceQuality,
+  EnhanceResult,
+  LookCacheRow,
+  ModelPrices,
+  Product,
+  ProductCard,
+  TryonModelOption,
+} from '@/lib/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
@@ -226,6 +235,11 @@ type PrimerkaState = {
   prices: Record<string, number> | null;
   /** тот же прайс, но по моделям: выбранная модель может стоить дороже */
   modelPrices: ModelPrices[] | null;
+  /** Цена восстановления кадра по тарифам: {"2k": 7, "4k": 11}. Пусто — цену
+   * ещё не читали, тогда кнопки тарифов показываем без подписи о списании. */
+  enhancePrices: Record<string, number> | null;
+  /** Идёт восстановление кадра: тариф, который сейчас считается, или null. */
+  enhanceBusy: EnhanceQuality | null;
   /** Сколько вещей в луке разрешено. Приходит с балансом: это настройка админки,
    * поэтому до ответа сервера живёт значение по умолчанию, а не своё. */
   maxItems: number;
@@ -253,6 +267,7 @@ type PrimerkaActions = {
   selectProductsForLook: (ck: string) => void;
   loadCacheForPerson: () => Promise<void>;
   activatePerson: (phash: string) => Promise<void>;
+  enhancePerson: (quality: EnhanceQuality) => Promise<EnhanceResult | null>;
   applyCroppedUpload: (
     cropped: UploadPart,
     source: UploadPart | null,
@@ -352,6 +367,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   credits: null,
   prices: null,
   modelPrices: null,
+  enhancePrices: null,
+  enhanceBusy: null,
   maxItems: MAX_LOOK,
   needTopup: false,
 
@@ -405,6 +422,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
           credits: balance.credits,
           prices: balance.price_sheet ?? null,
           modelPrices: balance.model_prices ?? null,
+          enhancePrices: balance.enhance_prices ?? null,
           maxItems: balance.max_items ?? get().maxItems,
         });
       } catch {
@@ -869,6 +887,47 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     get().syncStageFromSelection();
   },
 
+  enhancePerson: async (quality) => {
+    const phash = get().personHash;
+    if (!phash) {
+      showToast('Сначала выберите фото.');
+      return null;
+    }
+    set({ enhanceBusy: quality });
+    try {
+      const data = await enhancePhoto({ personHash: phash, quality });
+      if (typeof data.balance === 'number') set({ credits: data.balance });
+      // Удержание «Оригинал» на восстановленном фото должно показывать кадр до
+      // восстановления — ту же связь, что и у загруженного фото с исходником.
+      try {
+        const map = await loadOriginalMap();
+        map[data.person_hash] = data.source_hash;
+        await saveOriginalMap(map);
+      } catch (error) {
+        console.warn('primerka: enhance original map', describeError(error), error);
+      }
+      // Результат — отдельное фото человека: делаем его текущим, иначе пользователь
+      // не увидит, за что заплатил, а старое фото остаётся в списке.
+      await get().activatePerson(data.person_hash);
+      showToast(
+        data.cached
+          ? 'Такая версия уже была готова — кредиты не списаны'
+          : 'Готово: фото добавлено в «свои фото»',
+      );
+      return data;
+    } catch (e) {
+      if (isOutOfCredits(e)) {
+        set({ needTopup: true });
+        showToast(e);
+        return null;
+      }
+      showToast(e);
+      return null;
+    } finally {
+      set({ enhanceBusy: null });
+    }
+  },
+
   removePersonFromMaps: async (phash) => {
     const map = await loadOriginalMap();
     const mappedSource = map[phash];
@@ -1191,6 +1250,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
           credits: balance.credits,
           prices: balance.price_sheet ?? get().prices,
           modelPrices: balance.model_prices ?? get().modelPrices,
+          enhancePrices: balance.enhance_prices ?? get().enhancePrices,
           maxItems: balance.max_items ?? get().maxItems,
         });
         const countKey = String(act.length);

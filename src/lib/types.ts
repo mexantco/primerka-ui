@@ -132,6 +132,23 @@ export type Balance = {
   max_items?: number;
   /** та же цена, но по моделям: дорогая модель списывает больше */
   model_prices?: ModelPrices[];
+  /** восстановление кадра до качества камеры: {"2k": 7, "4k": 11} */
+  enhance_prices?: Record<string, number>;
+};
+
+/** Тариф восстановления кадра: 2K дешевле, 4K вдвое дороже по себестоимости. */
+export type EnhanceQuality = '2k' | '4k';
+
+export type EnhanceResult = {
+  /** кадр, который восстанавливали */
+  source_hash: string;
+  /** новое фото человека: оно же появляется в списке «свои фото» */
+  person_hash: string;
+  quality: string;
+  /** версия уже была готова: прогона не было и кредиты не списаны */
+  cached: boolean;
+  credits_charged: number;
+  balance?: number | null;
 };
 
 export type ModelPrices = {
