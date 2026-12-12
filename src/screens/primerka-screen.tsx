@@ -181,7 +181,7 @@ function PrimerkaScreenBody({
     enhancePerson,
     enhanceBusy,
     enhancePrices,
-    enhancedHashes,
+    enhancedFrom,
     refreshBalance,
   } = store;
 
@@ -477,7 +477,7 @@ function PrimerkaScreenBody({
   // Кнопка восстановления — только на самом кадре человека и только если он ещё не
   // восстановлен: на кадре лука восстанавливать нечего, а над пустым местом кадра
   // кнопка висела бы без картинки. Восстановленный кадр второй раз не предлагаем.
-  const currentPhotoEnhanced = !!personHash && enhancedHashes.includes(personHash);
+  const currentPhotoEnhanced = !!personHash && !!enhancedFrom[personHash];
   const canEnhancePhoto =
     !!personHash && !!stageImageUri && !currentPhotoEnhanced && stageFocus === '__original__';
 
@@ -501,9 +501,16 @@ function PrimerkaScreenBody({
   // stageBox.w может быть 0 на первом рендере, но луки уже есть — показываем.
   const stageSwipe = stageKeys.length >= 1;
 
+  // Что показывает «Оригинал»: на восстановленном кадре — версию до восстановления,
+  // на луке — то фото, из которого он собран. Лук всегда лежит под своим фото
+  // человека, поэтому для лука достаточно текущего personHash.
+  const compareHash =
+    stageFocus === '__original__' && personHash && enhancedFrom[personHash]
+      ? enhancedFrom[personHash]
+      : personHash;
   // Фото для удержания «Оригинал»: локальный превью (свежая загрузка) или серверный кадр.
   const holdOriginalUri =
-    personPreviewUri || (personHash ? personImageUrl(personHash, personHash.slice(0, 8)) : null);
+    personPreviewUri || (compareHash ? personImageUrl(compareHash, compareHash.slice(0, 8)) : null);
   useEffect(() => {
     if (holdOriginalUri && /^https?:/i.test(holdOriginalUri)) void Image.prefetch(holdOriginalUri);
   }, [holdOriginalUri]);

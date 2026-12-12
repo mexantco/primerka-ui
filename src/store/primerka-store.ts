@@ -240,8 +240,9 @@ type PrimerkaState = {
   enhancePrices: Record<string, number> | null;
   /** Идёт восстановление кадра: тариф, который сейчас считается, или null. */
   enhanceBusy: EnhanceQuality | null;
-  /** Кадры, которые уже восстановлены: на них кнопку «Качество камеры» не показываем. */
-  enhancedHashes: string[];
+  /** Кадры, которые уже восстановлены: hash → кадр до восстановления. По карте видно
+   * и что кадр улучшен (кнопку на нём не показываем), и что показать по «Оригиналу». */
+  enhancedFrom: Record<string, string>;
   /** Сколько вещей в луке разрешено. Приходит с балансом: это настройка админки,
    * поэтому до ответа сервера живёт значение по умолчанию, а не своё. */
   maxItems: number;
@@ -373,7 +374,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   modelPrices: null,
   enhancePrices: null,
   enhanceBusy: null,
-  enhancedHashes: [],
+  enhancedFrom: {},
   maxItems: MAX_LOOK,
   needTopup: false,
 
@@ -559,7 +560,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
         hashes: persons.map((p) => p.person_hash),
       });
       set({
-        enhancedHashes: persons.filter((p) => p.enhanced).map((p) => p.person_hash),
+        enhancedFrom: Object.fromEntries(
+          persons
+            .filter((p) => p.enhanced && p.enhanced_from)
+            .map((p) => [p.person_hash, p.enhanced_from as string]),
+        ),
       });
       if (!saved && persons.length) {
         const best = persons
@@ -922,8 +927,11 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     try {
       const data = await enhancePhoto({ personHash: phash, quality });
       if (typeof data.balance === 'number') set({ credits: data.balance });
-      // Новый кадр уже восстановлен: кнопки на нём больше быть не должно.
-      set({ enhancedHashes: [...new Set([...get().enhancedHashes, data.person_hash])] });
+      // Новый кадр уже восстановлен: кнопки на нём больше быть не должно, а «Оригинал»
+      // на нём показывает кадр до восстановления.
+      set({
+        enhancedFrom: { ...get().enhancedFrom, [data.person_hash]: data.source_hash },
+      });
       // Удержание «Оригинал» на восстановленном фото должно показывать кадр до
       // восстановления — ту же связь, что и у загруженного фото с исходником.
       try {
