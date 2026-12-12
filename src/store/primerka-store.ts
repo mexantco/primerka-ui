@@ -269,6 +269,8 @@ type PrimerkaActions = {
   selectProductsForLook: (ck: string) => void;
   loadCacheForPerson: () => Promise<void>;
   activatePerson: (phash: string) => Promise<void>;
+  /** Перечитать баланс и прайс: цены меняются в админке без обновления приложения. */
+  refreshBalance: () => Promise<void>;
   enhancePerson: (quality: EnhanceQuality) => Promise<EnhanceResult | null>;
   applyCroppedUpload: (
     cropped: UploadPart,
@@ -891,6 +893,23 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     await writeUserValue(LS_PERSON_HASH, phash);
     await get().loadCacheForPerson();
     get().syncStageFromSelection();
+  },
+
+  refreshBalance: async () => {
+    try {
+      const balance = await getBalance();
+      set({
+        credits: balance.credits,
+        prices: balance.price_sheet ?? get().prices,
+        modelPrices: balance.model_prices ?? get().modelPrices,
+        enhancePrices: balance.enhance_prices ?? get().enhancePrices,
+        maxItems: balance.max_items ?? get().maxItems,
+      });
+    } catch (error) {
+      // Без прайса подписи о списании просто не показываем: сама цена списания
+      // считается на сервере, поэтому на действие это не влияет.
+      dbg('balance:refresh-failed', { error: describeError(error) });
+    }
   },
 
   enhancePerson: async (quality) => {

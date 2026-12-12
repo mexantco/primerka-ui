@@ -182,6 +182,7 @@ function PrimerkaScreenBody({
     enhanceBusy,
     enhancePrices,
     enhancedHashes,
+    refreshBalance,
   } = store;
 
   const panelOpen = addMode || (detailOpen && !!activeUid);
@@ -726,6 +727,12 @@ function PrimerkaScreenBody({
     const price = enhancePrices?.[quality];
     return price ? `спишется ${price} кр.` : '';
   };
+
+  /** Цену тарифа читаем свежей: в админке она меняется без обновления приложения. */
+  const openEnhanceSheet = useCallback(() => {
+    setEnhanceOpen(true);
+    void refreshBalance();
+  }, [refreshBalance]);
 
   const openPicker = useCallback(async () => {
     setPersonPickerOpen(true);
@@ -1340,7 +1347,7 @@ function PrimerkaScreenBody({
                     label="Качество камеры"
                     icon="sparkles-outline"
                     disabled={tryonBusy || enhanceBusy !== null}
-                    onPress={() => setEnhanceOpen(true)}
+                    onPress={openEnhanceSheet}
                   />
                 ) : null}
                 {currentLookKey ? (
