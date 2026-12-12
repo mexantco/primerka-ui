@@ -181,6 +181,7 @@ function PrimerkaScreenBody({
     enhancePerson,
     enhanceBusy,
     enhancePrices,
+    enhancedHashes,
   } = store;
 
   const panelOpen = addMode || (detailOpen && !!activeUid);
@@ -471,6 +472,13 @@ function PrimerkaScreenBody({
   );
 
   const stageOnOriginal = stageFocus === '__original__' && stageKeys.length >= 2;
+
+  // Кнопка восстановления — только на самом кадре человека и только если он ещё не
+  // восстановлен: на кадре лука восстанавливать нечего, а над пустым местом кадра
+  // кнопка висела бы без картинки. Восстановленный кадр второй раз не предлагаем.
+  const currentPhotoEnhanced = !!personHash && enhancedHashes.includes(personHash);
+  const canEnhancePhoto =
+    !!personHash && !!stageImageUri && !currentPhotoEnhanced && stageFocus === '__original__';
 
   const lookStrip = useLookStripPager({
     keys: stageKeys,
@@ -1327,7 +1335,7 @@ function PrimerkaScreenBody({
                     onPressOut={() => setHoldOriginal(false)}
                   />
                 ) : null}
-                {personHash ? (
+                {canEnhancePhoto ? (
                   <GlassIconBtn
                     label="Качество камеры"
                     icon="sparkles-outline"
@@ -1450,6 +1458,11 @@ function PrimerkaScreenBody({
                       source={{ uri: personImageUrl(p.person_hash, p.person_hash.slice(0, 8)) }}
                       style={styles.personThumb}
                     />
+                    {p.enhanced ? (
+                      <View style={styles.personBadge}>
+                        <Text style={styles.personBadgeText}>улучшено</Text>
+                      </View>
+                    ) : null}
                     <Text style={styles.personCap}>
                       {p.cached_combos ? `${p.cached_combos} лук.` : 'без луков'}
                     </Text>
@@ -2756,6 +2769,21 @@ const styles = StyleSheet.create({
     color: '#fafafa',
     textAlign: 'center',
     padding: 4,
+    ...font,
+  },
+  // Пометка на восстановленном кадре: видно, что версия уже доведена до качества камеры.
+  personBadge: {
+    position: 'absolute',
+    left: 4,
+    bottom: 22,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+  },
+  personBadgeText: {
+    fontSize: 9,
+    color: '#fafafa',
     ...font,
   },
   personDel: {

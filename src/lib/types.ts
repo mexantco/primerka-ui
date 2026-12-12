@@ -44,6 +44,10 @@ export type SavedPerson = {
   person_hash: string;
   has_image: boolean;
   cached_combos: number;
+  /** Кадр уже восстановлен до качества камеры: второй раз кнопку не показываем. */
+  enhanced?: boolean;
+  /** Из какого кадра восстановлен: на нём удержание «Оригинал» показывает его. */
+  enhanced_from?: string | null;
 };
 
 export type ShowcaseProduct = {

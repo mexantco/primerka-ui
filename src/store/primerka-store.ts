@@ -240,6 +240,8 @@ type PrimerkaState = {
   enhancePrices: Record<string, number> | null;
   /** Идёт восстановление кадра: тариф, который сейчас считается, или null. */
   enhanceBusy: EnhanceQuality | null;
+  /** Кадры, которые уже восстановлены: на них кнопку «Качество камеры» не показываем. */
+  enhancedHashes: string[];
   /** Сколько вещей в луке разрешено. Приходит с балансом: это настройка админки,
    * поэтому до ответа сервера живёт значение по умолчанию, а не своё. */
   maxItems: number;
@@ -369,6 +371,7 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
   modelPrices: null,
   enhancePrices: null,
   enhanceBusy: null,
+  enhancedHashes: [],
   maxItems: MAX_LOOK,
   needTopup: false,
 
@@ -546,19 +549,22 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
           /* профиль могли ещё не синхронизировать */
         }
       }
-      if (!saved) {
-        const persons = await fetchPersons();
-        dbg('persons:from-api', {
-          count: persons.length,
-          hashes: persons.map((p) => p.person_hash),
-        });
-        if (persons.length) {
-          const best = persons
-            .slice()
-            .sort((a, b) => (b.cached_combos || 0) - (a.cached_combos || 0))[0];
-          saved = best.person_hash;
-          await writeUserValue(LS_PERSON_HASH, saved);
-        }
+      // Список фото читаем всегда: по нему видно, какие кадры уже восстановлены —
+      // на них приложение не предлагает восстановление второй раз.
+      const persons = await fetchPersons().catch(() => []);
+      dbg('persons:from-api', {
+        count: persons.length,
+        hashes: persons.map((p) => p.person_hash),
+      });
+      set({
+        enhancedHashes: persons.filter((p) => p.enhanced).map((p) => p.person_hash),
+      });
+      if (!saved && persons.length) {
+        const best = persons
+          .slice()
+          .sort((a, b) => (b.cached_combos || 0) - (a.cached_combos || 0))[0];
+        saved = best.person_hash;
+        await writeUserValue(LS_PERSON_HASH, saved);
       }
       if (saved) {
         const map = await loadOriginalMap();
@@ -897,6 +903,8 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     try {
       const data = await enhancePhoto({ personHash: phash, quality });
       if (typeof data.balance === 'number') set({ credits: data.balance });
+      // Новый кадр уже восстановлен: кнопки на нём больше быть не должно.
+      set({ enhancedHashes: [...new Set([...get().enhancedHashes, data.person_hash])] });
       // Удержание «Оригинал» на восстановленном фото должно показывать кадр до
       // восстановления — ту же связь, что и у загруженного фото с исходником.
       try {
