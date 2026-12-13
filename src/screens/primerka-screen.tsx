@@ -1134,6 +1134,7 @@ function PrimerkaScreenBody({
         topInset={insets.top}
         bottomPad={bottomInset + 4}
         expanded={productsGalleryOpen}
+        addMode={addMode}
         progress={productsProgress}
         conceal={looksProgress}
         embedAfterUid={galleryEmbed === 'add' ? null : galleryEmbed === 'product' ? activeUid : undefined}

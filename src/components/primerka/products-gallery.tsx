@@ -75,9 +75,17 @@ type Props = {
   progress: SharedValue<number>;
   conceal: SharedValue<number>;
   expanded: boolean;
+  /** Открыт блок добавления товара: тогда пустая галерея объясняет, как добавить. */
+  addMode?: boolean;
   embed?: ReactNode;
   embedAfterUid?: string | null;
 };
+
+// Пустая галерея говорит разное: обычно это приглашение добавить товар, а в режиме
+// добавления — подсказка, что товар приедет сам из приложения маркетплейса.
+const EMPTY_TEXT = 'Тут будут ваши товары. Добавьте первый товар.';
+const EMPTY_TEXT_ADDING =
+  'Вы можете поделиться товаром из приложений WB, OZON, LAMODA с этим приложением. Товар добавится сам.';
 
 /**
  * Свёрнуто — горизонтальный FlashList с выбранной картинкой.
@@ -102,6 +110,7 @@ export const ProductsExpandBlock = memo(function ProductsExpandBlock({
   progress,
   conceal,
   expanded,
+  addMode = false,
   embed,
   embedAfterUid,
 }: Props) {
@@ -298,6 +307,13 @@ export const ProductsExpandBlock = memo(function ProductsExpandBlock({
             getItemType={(item) => item.type}
             style={styles.fill}
             contentContainerStyle={styles.gridContent}
+            ListEmptyComponent={
+              <View style={styles.gridEmpty}>
+                <Text style={styles.emptyText}>
+                  {addMode ? EMPTY_TEXT_ADDING : EMPTY_TEXT}
+                </Text>
+              </View>
+            }
           />
           <View style={[styles.footerWrap, { height: footerH }]}>
             <Pressable
@@ -317,7 +333,9 @@ export const ProductsExpandBlock = memo(function ProductsExpandBlock({
           <View style={[styles.fill, styles.stripRow]}>
             {products.length === 0 ? (
               <View style={styles.emptyWrap}>
-                <Text style={styles.emptyText}>Тут будут ваши товары. Добавьте первый товар.</Text>
+                <Text style={styles.emptyText}>
+                  {addMode ? EMPTY_TEXT_ADDING : EMPTY_TEXT}
+                </Text>
               </View>
             ) : (
             <GestureScrollView
@@ -457,6 +475,12 @@ const styles = StyleSheet.create({
   badgeTextOn: { color: '#fff' },
   gridContent: {
     paddingBottom: 12,
+  },
+  // Пустая сетка: текст держим у верха, под закреплённым блоком добавления.
+  gridEmpty: {
+    paddingTop: 20,
+    paddingHorizontal: 24,
+    alignItems: 'center',
   },
   titleRow: {
     height: SECTION_TITLE_H,
