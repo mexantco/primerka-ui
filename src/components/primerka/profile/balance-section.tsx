@@ -279,10 +279,11 @@ export function BalanceSection({ onClose }: Props) {
       )}
 
       {view === 'balance' ? (
-        // Заглушка: раздел пополнения пока не открываем, говорим тостом.
+        // Открываем раздел пополнения: пакеты, тестовое пополнение или честное
+        // «терминал ещё не настроен» — это решает сам раздел, а не тост-заглушка.
         <Pressable
           accessibilityRole="button"
-          onPress={() => showToast('Пополнение баланса скоро появится')}
+          onPress={() => setView('topup')}
           style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}>
           <Ionicons name="add" size={18} color="#0b0b0e" />
           <Text style={styles.primaryText}>Пополнить баланс</Text>
