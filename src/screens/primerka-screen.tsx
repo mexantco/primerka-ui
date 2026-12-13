@@ -474,12 +474,19 @@ function PrimerkaScreenBody({
 
   const stageOnOriginal = stageFocus === '__original__' && stageKeys.length >= 2;
 
-  // Кнопка восстановления — только на самом кадре человека и только если он ещё не
-  // восстановлен: на кадре лука восстанавливать нечего, а над пустым местом кадра
-  // кнопка висела бы без картинки. Восстановленный кадр второй раз не предлагаем.
+  // Кнопка восстановления живёт на самом кадре человека и второй раз на уже
+  // восстановленном не показывается. Активна она только тогда, когда на сцене этот
+  // самый кадр: на луке восстанавливать нечего.
   const currentPhotoEnhanced = !!personHash && !!enhancedFrom[personHash];
-  const canEnhancePhoto =
-    !!personHash && !!stageImageUri && !currentPhotoEnhanced && stageFocus === '__original__';
+  const showEnhanceBtn = !!personHash && !currentPhotoEnhanced;
+  // Сцена показывает кадр по этому же условию плюс фото должно быть на сервере:
+  // у удалённого фото адрес в состоянии остаётся, а показывать нечего — тогда сцена
+  // рисует заглушку «Загрузите фото». Пустой блок результата — когда это не выполнено,
+  // и кнопки в этом случае гасим, а не убираем: панель не прыгает, и видно, что
+  // действие доступно, но сейчас ему не к чему.
+  const stageHasImage = !!stageImageUri && stageW > 0 && personOnServer;
+  const enhanceActive = showEnhanceBtn && stageHasImage && stageFocus === '__original__';
+  const compareActive = !!personHash && stageHasImage;
 
   const lookStrip = useLookStripPager({
     keys: stageKeys,
@@ -1346,15 +1353,16 @@ function PrimerkaScreenBody({
                   <GlassIconBtn
                     label="Оригинал"
                     icon="images-outline"
+                    disabled={!compareActive}
                     onPressIn={() => setHoldOriginal(true)}
                     onPressOut={() => setHoldOriginal(false)}
                   />
                 ) : null}
-                {canEnhancePhoto ? (
+                {showEnhanceBtn ? (
                   <GlassIconBtn
                     label="Качество камеры"
                     icon="sparkles-outline"
-                    disabled={tryonBusy || enhanceBusy !== null}
+                    disabled={!enhanceActive || tryonBusy || enhanceBusy !== null}
                     onPress={openEnhanceSheet}
                   />
                 ) : null}
