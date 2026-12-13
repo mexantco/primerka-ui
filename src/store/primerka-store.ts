@@ -566,12 +566,25 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
             .map((p) => [p.person_hash, p.enhanced_from as string]),
         ),
       });
+      // Фото могло исчезнуть с сервера (удалили с другого устройства, файл потерян),
+      // а хеш в профиле остаться: приложение тогда показывало пустой блок результата
+      // с живыми кнопками «Оригинал» и «Улучшить». Верим списку фото, а не хешу.
+      const photosOnServer = new Set(
+        persons.filter((p) => p.has_image).map((p) => p.person_hash),
+      );
+      if (saved && !photosOnServer.has(saved)) {
+        dbg('person:gone-on-server', { saved });
+        await removeUserValue(LS_PERSON_HASH);
+        saved = null;
+      }
       if (!saved && persons.length) {
         const best = persons
-          .slice()
+          .filter((p) => p.has_image)
           .sort((a, b) => (b.cached_combos || 0) - (a.cached_combos || 0))[0];
-        saved = best.person_hash;
-        await writeUserValue(LS_PERSON_HASH, saved);
+        if (best) {
+          saved = best.person_hash;
+          await writeUserValue(LS_PERSON_HASH, saved);
+        }
       }
       if (saved) {
         const map = await loadOriginalMap();

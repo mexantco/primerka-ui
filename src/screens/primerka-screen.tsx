@@ -224,6 +224,12 @@ function PrimerkaScreenBody({
   // В покое видны обе ленты. Разворот одной скрывает вторую, чтобы она не просвечивала.
   const [looksGalleryOpen, setLooksGalleryOpen] = useState(false);
   const [productsGalleryOpen, setProductsGalleryOpen] = useState(false);
+  /** Кадр на сцене не загрузился: адрес есть, а показывать нечего. */
+  const [stageImageBroken, setStageImageBroken] = useState(false);
+  useEffect(() => {
+    // Новый адрес кадра — прежняя ошибка загрузки к нему уже не относится.
+    setStageImageBroken(false);
+  }, [stageImageUri]);
   const [galleryEmbed, setGalleryEmbed] = useState<'add' | 'product' | null>(null);
   const [productsGalleryVisual, setProductsGalleryVisual] = useState(false);
   const [looksGalleryVisual, setLooksGalleryVisual] = useState(false);
@@ -484,7 +490,7 @@ function PrimerkaScreenBody({
   // рисует заглушку «Загрузите фото». Пустой блок результата — когда это не выполнено,
   // и кнопки в этом случае гасим, а не убираем: панель не прыгает, и видно, что
   // действие доступно, но сейчас ему не к чему.
-  const stageHasImage = !!stageImageUri && stageW > 0 && personOnServer;
+  const stageHasImage = !!stageImageUri && stageW > 0 && personOnServer && !stageImageBroken;
   const enhanceActive = showEnhanceBtn && stageHasImage && stageFocus === '__original__';
   const compareActive = !!personHash && stageHasImage;
 
@@ -524,7 +530,8 @@ function PrimerkaScreenBody({
 
   const openFullscreen = useCallback(
     (touchY?: number) => {
-      if (!stageImageUri) return;
+      // Не загрузившийся кадр — это пустой блок: фулскрин по нему открывать нечего.
+      if (!stageImageUri || stageImageBroken) return;
       stageRef.current?.measureInWindow((x, y, w, h) => {
         if (w <= 0 || h <= 0) return;
         // Панель кнопок лежит поверх кадра и является соседом GestureDetector'а,
@@ -538,7 +545,7 @@ function PrimerkaScreenBody({
         setFsOpen(true);
       });
     },
-    [showStageGlass, stageImageUri],
+    [showStageGlass, stageImageBroken, stageImageUri],
   );
 
   const stageSwipeSV = useSharedValue(stageSwipe ? 1 : 0);
@@ -1069,6 +1076,7 @@ function PrimerkaScreenBody({
                       source={{ uri: resolveMediaUrl(stageImageUri) || stageImageUri }}
                       style={{ width: stageW, height: stageBox.h || stageMin }}
                       contentFit="contain"
+                      onError={() => setStageImageBroken(true)}
                     />
                   )
                 ) : (
