@@ -45,6 +45,64 @@ export function maxCropRect(nw: number, nh: number, aspect: number) {
   return { w: cw, h: ch, x: (nw - cw) / 2, y: (nh - ch) / 2 };
 }
 
+/** Прямоугольник в координатах окна кропа. */
+export type CropFrame = { x: number; y: number; w: number; h: number };
+
+/**
+ * Рамка кропа: наибольший прямоугольник заданной пропорции, влезающий в окно.
+ * Пропорция задана жёстко, поэтому рамка на экране неподвижна — двигается и
+ * масштабируется фото под ней.
+ */
+export function frameRect(viewW: number, viewH: number, aspect: number): CropFrame {
+  let w = viewW;
+  let h = w / aspect;
+  if (h > viewH) {
+    h = viewH;
+    w = h * aspect;
+  }
+  return { x: (viewW - w) / 2, y: (viewH - h) / 2, w, h };
+}
+
+/** Вид фото по умолчанию: масштаб «ровно закрывает рамку» и центрирование. */
+export function coverView(frame: CropFrame, natW: number, natH: number) {
+  const zoom = Math.max(frame.w / natW, frame.h / natH);
+  return {
+    zoom,
+    tx: frame.x + (frame.w - natW * zoom) / 2,
+    ty: frame.y + (frame.h - natH * zoom) / 2,
+  };
+}
+
+/**
+ * Кроп в пикселях снимка по текущему виду фото. Считается от рамки, а не
+ * наоборот: пропорция вырезанного всегда равна пропорции рамки, исказить её
+ * жестом нельзя.
+ */
+export function cropRectFromView(
+  view: { zoom: number; tx: number; ty: number },
+  frame: CropFrame,
+  natW: number,
+  natH: number,
+) {
+  const originX = clamp(Math.round((frame.x - view.tx) / view.zoom), 0, Math.max(0, natW - 1));
+  const originY = clamp(Math.round((frame.y - view.ty) / view.zoom), 0, Math.max(0, natH - 1));
+  const width = clamp(Math.round(frame.w / view.zoom), 1, natW - originX);
+  const height = clamp(Math.round(frame.h / view.zoom), 1, natH - originY);
+  return { originX, originY, width, height };
+}
+
+/** Сдвиг фото по X ограничен так, чтобы внутри рамки не было пустоты. */
+export function limitOffsetX(v: number, frame: CropFrame, dispW: number) {
+  'worklet';
+  return Math.min(frame.x, Math.max(frame.x + frame.w - dispW, v));
+}
+
+/** То же по Y. */
+export function limitOffsetY(v: number, frame: CropFrame, dispH: number) {
+  'worklet';
+  return Math.min(frame.y, Math.max(frame.y + frame.h - dispH, v));
+}
+
 export async function canvasToJpegBlob(canvas: HTMLCanvasElement, quality = 0.9): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('не удалось собрать JPEG'))), 'image/jpeg', quality);

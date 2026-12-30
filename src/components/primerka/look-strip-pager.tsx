@@ -294,23 +294,6 @@ export const LookStripRow = memo(function LookStripRow({
               style={{ width: '100%', height: '100%' }}
               contentFit="contain"
             />
-            {/* Выбранный лук обводим тонкой акцентной рамкой: по ней видно,
-                какой кадр сейчас на сцене. */}
-            {i === focusIndex ? (
-              <Animated.View
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  borderWidth: 1,
-                  borderColor: '#c4b5fd',
-                  borderRadius: 6,
-                  pointerEvents: 'none',
-                }}
-              />
-            ) : null}
           </Animated.View>
         );
       })}

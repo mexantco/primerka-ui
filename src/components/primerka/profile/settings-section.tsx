@@ -6,6 +6,8 @@ import { usePrimerkaStore } from '@/store/primerka-store';
 import { primerkaFontFamily } from '@/theme/primerka';
 
 type Props = {
+  /** Показать обучение по кнопкам заново. */
+  onReplayOnboarding?: () => void;
   /** Сброс локальных данных аккаунта (товары и фото на телефоне). */
   onResetData?: () => void;
   /** Мягкое удаление профиля: подтверждение спрашивает экран. */
@@ -16,7 +18,7 @@ type Props = {
  * Настройки: основная и альтернативная модель примерки.
  * Секция внутри шита профиля — без своего стекла.
  */
-export function SettingsSection({ onResetData, onDeleteAccount }: Props) {
+export function SettingsSection({ onReplayOnboarding, onResetData, onDeleteAccount }: Props) {
   const catalog = usePrimerkaStore((s) => s.tryonModelCatalog);
   const primary = usePrimerkaStore((s) => s.tryonPrimaryModel);
   const alt = usePrimerkaStore((s) => s.tryonAltModel);
@@ -89,6 +91,17 @@ export function SettingsSection({ onResetData, onDeleteAccount }: Props) {
           Кнопка «Попробовать через …» после неудачи. По умолчанию Seedream.
         </Text>
         {renderList('alt', alt)}
+
+        {onReplayOnboarding ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Показать обучение заново"
+            onPress={onReplayOnboarding}
+            style={({ pressed }) => [styles.replayBtn, pressed && styles.optionPressed]}>
+            <Ionicons name="school-outline" size={16} color="rgba(250,250,250,0.8)" />
+            <Text style={styles.replayText}>Показать обучение заново</Text>
+          </Pressable>
+        ) : null}
 
         {onResetData ? (
           <Pressable
@@ -175,12 +188,29 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: 'rgba(250,250,250,0.45)',
   },
-  dangerBtn: {
+  replayBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     marginTop: 20,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  replayText: {
+    fontFamily: primerkaFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: 'rgba(250,250,250,0.85)',
+  },
+  dangerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
     paddingVertical: 12,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,

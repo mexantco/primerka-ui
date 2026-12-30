@@ -59,6 +59,8 @@ type Props = {
   onClose: () => void;
   onSignOut: () => void;
   account?: string | null;
+  /** Показать обучение по кнопкам заново (в разделе настроек). */
+  onReplayOnboarding?: () => void;
   /** Сброс локальных данных аккаунта (в разделе настроек). */
   onResetData?: () => void;
   /** Мягкое удаление профиля: подтверждение спрашивает экран. */
@@ -87,6 +89,7 @@ export function ProfileSheet({
   onClose,
   onSignOut,
   account,
+  onReplayOnboarding,
   onResetData,
   onDeleteAccount,
   supportUnread = 0,
@@ -209,7 +212,11 @@ export function ProfileSheet({
       {section === 'invite' ? <InviteSection onClose={onClose} /> : null}
       {section === 'support' ? <SupportSection onUnreadChange={onUnreadChange} /> : null}
       {section === 'settings' ? (
-        <SettingsSection onResetData={onResetData} onDeleteAccount={onDeleteAccount} />
+        <SettingsSection
+          onReplayOnboarding={onReplayOnboarding}
+          onResetData={onResetData}
+          onDeleteAccount={onDeleteAccount}
+        />
       ) : null}
       {section === 'about' ? <AboutSection /> : null}
     </View>

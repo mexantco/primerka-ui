@@ -278,7 +278,7 @@ type PrimerkaActions = {
     source: UploadPart | null,
     isNew: boolean,
     files?: { previewUri?: string; sourceUri?: string },
-  ) => Promise<void>;
+  ) => Promise<string | null>;
   deleteSavedPerson: (phash: string) => Promise<void>;
   removePersonFromMaps: (phash: string) => Promise<void>;
   resolveNewProduct: (url: string) => Promise<string | void>;
@@ -1078,6 +1078,9 @@ export const usePrimerkaStore = create<PrimerkaState & PrimerkaActions>((set, ge
     get().showPersonOriginal();
     get().syncStageFromSelection();
     console.warn('primerka: switched to new photo', phash);
+    // Адрес возвращаем, чтобы вызывающий мог дождаться, пока кадр окажется в
+    // кэше: блок результата до этого ещё показывает прежнее фото.
+    return stageImageUri;
   },
 
   resolveNewProduct: async (url) => {

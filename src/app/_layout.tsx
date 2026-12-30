@@ -4,14 +4,21 @@ import * as Font from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 
+import { AnimatedSplash } from '@/components/primerka/animated-splash';
 import { ToastHost } from '@/components/primerka/toast';
 import { useOtaUpdates } from '@/hooks/use-ota-updates';
 import '@/global.css';
 
 SplashScreen.preventAutoHideAsync();
+
+/**
+ * Нативный сплеш — одна заливка, и клон под ним того же цвета, поэтому анимацию
+ * выхода можно выключить: передача всё равно незаметна.
+ */
+SplashScreen.setOptions({ duration: 0, fade: false });
 
 /**
  * Gilroy: один fontFamily, несколько весов — expo-font соберёт multi-face
@@ -40,11 +47,16 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   const [fontsReady, setFontsReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
   useOtaUpdates();
+
+  const onSplashDone = useCallback(() => setSplashDone(true), []);
 
   useEffect(() => {
     let alive = true;
-    // Сплэш держим, пока не встали начертания — иначе первый кадр мигнёт системным шрифтом.
+    // Сплэш держим, пока не встали начертания — иначе первый кадр мигнёт
+    // системным шрифтом. Гасит его клон (animated-splash): под нативным
+    // сплешем уже нарисован фон приложения, и дальше клон просто гаснет.
     Font.loadAsync(GILROY_FACES)
       .catch((e) => console.warn('primerka: font load', e))
       .finally(() => {
@@ -56,7 +68,8 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (fontsReady) SplashScreen.hideAsync();
+    // На web нативного сплеша нет, ждать двойника незачем.
+    if (fontsReady && Platform.OS === 'web') SplashScreen.hideAsync();
   }, [fontsReady]);
 
   return (
@@ -68,6 +81,9 @@ export default function RootLayout() {
               <Stack.Screen name="index" />
             </Stack>
             <ToastHost />
+            {fontsReady && !splashDone && Platform.OS !== 'web' ? (
+              <AnimatedSplash onDone={onSplashDone} />
+            ) : null}
           </View>
         </QueryClientProvider>
       </ShareIntentProvider>

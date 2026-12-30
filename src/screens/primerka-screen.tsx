@@ -55,6 +55,7 @@ import { LOOKS_STRIP_H, LooksExpandBlock } from '@/components/primerka/looks-gal
 import { PRODUCTS_STRIP_H, ProductsExpandBlock } from '@/components/primerka/products-gallery';
 import { ProfileSheet } from '@/components/primerka/profile-sheet';
 import { ShowcaseScreen } from '@/components/primerka/showcase-screen';
+import { OnboardingSpotlight } from '@/components/primerka/onboarding-spotlight';
 import { showToast } from '@/components/primerka/toast';
 import { resetAccountLocalData } from '@/lib/storage';
 import { tryonModelLabel } from '@/lib/tryon-models';
@@ -76,6 +77,8 @@ import { GARMENT_SLOT_LABELS, garmentSlotForProduct, slotLabelRu } from '@/lib/g
 import { productDisplayImage } from '@/lib/product-image';
 import type { EnhanceQuality, LookCacheRow, ModelPrices, Product, SavedPerson } from '@/lib/types';
 import { useIncomingWbProduct } from '@/hooks/use-incoming-wb-product';
+import { MeasuredTarget, useMeasureTarget } from '@/hooks/use-measure-target';
+import { useOnboarding } from '@/hooks/use-onboarding';
 import {
   extractProductUrl,
   MARKETPLACE_LABEL,
@@ -189,6 +192,8 @@ function PrimerkaScreenBody({
   const productSheetMaxH = useMemo(() => Math.round(Math.min(height * 0.78, height * 0.55)), [height]);
 
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
+  /** Лоадер на время работы с фото: загрузка нового кадра и удаление. */
+  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [persons, setPersons] = useState<SavedPerson[]>([]);
   const [regenOpen, setRegenOpen] = useState(false);
   const [enhanceOpen, setEnhanceOpen] = useState(false);
@@ -494,6 +499,71 @@ function PrimerkaScreenBody({
   const enhanceActive = showEnhanceBtn && stageHasImage && stageFocus === '__original__';
   const compareActive = !!personHash && stageHasImage;
 
+  // Обучение при первом заходе. Цели меряем по факту раскладки: кнопки лежат в
+  // портале, чьё положение само вычисляется из измерений сцены.
+  const tProduct = useMeasureTarget();
+  const tPhoto = useMeasureTarget();
+  const tShowcase = useMeasureTarget();
+  const tProfile = useMeasureTarget();
+  const tCompare = useMeasureTarget();
+  const tEnhance = useMeasureTarget();
+
+  const onboardingAvailable = useMemo(
+    () => ({
+      product: !hideStageProductChrome && !!tProduct.rect,
+      photo: !!tPhoto.rect,
+      showcase: !!tShowcase.rect,
+      profile: !!tProfile.rect,
+      compare: !!personHash && !!tCompare.rect,
+      enhance: showEnhanceBtn && !currentLookKey && !!tEnhance.rect,
+    }),
+    [
+      currentLookKey,
+      hideStageProductChrome,
+      personHash,
+      showEnhanceBtn,
+      tCompare.rect,
+      tEnhance.rect,
+      tPhoto.rect,
+      tProduct.rect,
+      tProfile.rect,
+      tShowcase.rect,
+    ],
+  );
+
+  const onboarding = useOnboarding({
+    available: onboardingAvailable,
+    empty: !personHash && products.length === 0 && stageKeys.length === 0,
+    canStart:
+      stageFrame.w > 0 &&
+      !profileOpen &&
+      !showcaseOpen &&
+      !cropOpen &&
+      !personPickerOpen &&
+      !fsOpen &&
+      !photoBusy &&
+      !tryonBusy &&
+      !enhanceBusy,
+  });
+
+  /** Обучение на экране: на это время гасим жесты и нажатия под ним. */
+  const onboardingActive = !!onboarding.step;
+
+  // Перед каждым шагом перемеряем цели: положение кнопок зависит от сцены,
+  // которая к моменту показа могла переехать.
+  const onboardingNonce = onboarding.step ? onboarding.remaining : 0;
+
+  const onboardingRect = onboarding.step
+    ? {
+        product: tProduct.rect,
+        photo: tPhoto.rect,
+        showcase: tShowcase.rect,
+        profile: tProfile.rect,
+        compare: tCompare.rect,
+        enhance: tEnhance.rect,
+      }[onboarding.step.id]
+    : null;
+
   const lookStrip = useLookStripPager({
     keys: stageKeys,
     focusKey: stageKeys.includes(stageFocus) ? stageFocus : stageKeys[0] ?? '',
@@ -566,7 +636,12 @@ function PrimerkaScreenBody({
   }, [activeUid, galleryDrag]);
 
   const stageGesture = useMemo(() => {
+    // На время обучения сцена не должна ловить жесты: тап открывает фулскрин
+    // отдельным окном и оказывается поверх оверлея. Щит оверлея работает в
+    // системе React-ответчика, а здесь жесты нативные — их гасим отдельно.
+    const live = !onboardingActive;
     const pan = Gesture.Pan()
+      .enabled(live)
       .maxPointers(1)
       .activeOffsetX([-12, 12])
       .failOffsetY([-14, 14])
@@ -579,12 +654,13 @@ function PrimerkaScreenBody({
         stageOnPanEnd(e.translationX, e.translationY);
       });
     const tap = Gesture.Tap()
+      .enabled(live)
       .maxDistance(12)
       .onEnd((e) => {
         runOnJS(openFullscreen)(e.absoluteY);
       });
     return Gesture.Exclusive(pan, tap);
-  }, [openFullscreen, stageOnPan, stageOnPanEnd, stageSwipeSV]);
+  }, [onboardingActive, openFullscreen, stageOnPan, stageOnPanEnd, stageSwipeSV]);
 
   useEffect(() => {
     // Грузка обычно уже сделана на экране входа — тогда здесь просто не надо
@@ -1276,14 +1352,25 @@ function PrimerkaScreenBody({
         }}
         onConfirm={async (r) => {
           setCropOpen(false);
+          // Новый кадр появляется в блоке результата только после ответа сервера,
+          // до этого там прежнее фото — держим лоадер на всё время. И ещё ждём
+          // предзагрузку картинки: адрес у неё новый (с версией содержимого),
+          // и без этого блок на секунду показал бы пустоту.
+          setPhotoBusy('готовим кадр');
           try {
-            await applyCroppedUpload(r.croppedBlob, r.sourceBlob, cropIsNew, {
+            const next = await applyCroppedUpload(r.croppedBlob, r.sourceBlob, cropIsNew, {
               previewUri: r.previewUri,
               sourceUri: r.sourceUri,
             });
+            if (next) {
+              // Промах предзагрузки — не ошибка: кадр покажется, просто с задержкой.
+              await Image.prefetch(resolveMediaUrl(next) || next).catch(() => false);
+            }
           } catch (e) {
             console.warn('primerka: crop confirm failed', e);
             confirm({ title: 'Ошибка', message: describeError(e), buttons: [{ label: 'Понятно' }] });
+          } finally {
+            setPhotoBusy(null);
           }
         }}
       />
@@ -1303,11 +1390,13 @@ function PrimerkaScreenBody({
           ]}>
           {!hideStageProductChrome ? (
             <Reanimated.View style={[styles.stageAdd, stageChromeStyle]} pointerEvents="box-none">
-              <GlassBtn
-                image={require('@/assets/images/shirt-add-icon.png')}
-                accessibilityLabel="Добавить новый товар"
-                onPress={onProductAdd}
-              />
+              <MeasuredTarget onMeasure={tProduct.onMeasure} nonce={onboardingNonce}>
+                <GlassBtn
+                  image={require('@/assets/images/shirt-add-icon.png')}
+                  accessibilityLabel="Добавить новый товар"
+                  onPress={onProductAdd}
+                />
+              </MeasuredTarget>
             </Reanimated.View>
           ) : null}
           {showLookAction && !hideStageProductChrome ? (
@@ -1356,23 +1445,34 @@ function PrimerkaScreenBody({
                 ) : null}
               </View>
               <View style={styles.stageIcons}>
-                <GlassIconBtn label="Выбрать фото" icon="camera-outline" plus onPress={openPicker} />
+                <MeasuredTarget onMeasure={tPhoto.onMeasure} nonce={onboardingNonce}>
+                  <GlassIconBtn label="Выбрать фото" icon="camera-outline" plus onPress={openPicker} />
+                </MeasuredTarget>
                 {personHash ? (
-                  <GlassIconBtn
-                    label="Оригинал"
-                    icon="images-outline"
-                    disabled={!compareActive}
-                    onPressIn={() => setHoldOriginal(true)}
-                    onPressOut={() => setHoldOriginal(false)}
-                  />
+                  <MeasuredTarget onMeasure={tCompare.onMeasure} nonce={onboardingNonce}>
+                    <GlassIconBtn
+                      label="Оригинал"
+                      icon="images-outline"
+                      disabled={!compareActive}
+                      onPressIn={() => setHoldOriginal(true)}
+                      onPressOut={() => setHoldOriginal(false)}
+                    />
+                  </MeasuredTarget>
                 ) : null}
-                {showEnhanceBtn ? (
-                  <GlassIconBtn
-                    label="Качество камеры"
-                    icon="sparkles-outline"
-                    disabled={!enhanceActive || tryonBusy || enhanceBusy !== null}
-                    onPress={openEnhanceSheet}
-                  />
+                {/* На луке улучшать нечего, поэтому здесь кнопку именно убираем,
+                    а не гасим: лук висит подолгу, и погашенная кнопка мозолила бы
+                    глаз. Признак «на сцене лук» берём тот же, что у остальных
+                    кнопок лука, — currentLookKey. В пустом блоке по-прежнему
+                    гасим: там панель не должна прыгать. */}
+                {showEnhanceBtn && !currentLookKey ? (
+                  <MeasuredTarget onMeasure={tEnhance.onMeasure} nonce={onboardingNonce}>
+                    <GlassIconBtn
+                      label="Качество камеры"
+                      icon="sparkles-outline"
+                      disabled={!enhanceActive || tryonBusy || enhanceBusy !== null}
+                      onPress={openEnhanceSheet}
+                    />
+                  </MeasuredTarget>
                 ) : null}
                 {currentLookKey ? (
                   <GlassIconBtn
@@ -1389,20 +1489,24 @@ function PrimerkaScreenBody({
                     onPress={() => confirmDeleteCurrentLook()}
                   />
                 ) : null}
-                <GlassIconBtn
-                  label="Выставка"
-                  icon="grid-outline"
-                  onPress={() => setShowcaseOpen(true)}
-                />
-                <GlassIconBtn
-                  label="Профиль"
-                  icon="person-outline"
-                  dot={supportUnread > 0}
-                  onPress={() => {
-                    setProfileStart('menu');
-                    setProfileOpen(true);
-                  }}
-                />
+                <MeasuredTarget onMeasure={tShowcase.onMeasure} nonce={onboardingNonce}>
+                  <GlassIconBtn
+                    label="Выставка"
+                    icon="grid-outline"
+                    onPress={() => setShowcaseOpen(true)}
+                  />
+                </MeasuredTarget>
+                <MeasuredTarget onMeasure={tProfile.onMeasure} nonce={onboardingNonce}>
+                  <GlassIconBtn
+                    label="Профиль"
+                    icon="person-outline"
+                    dot={supportUnread > 0}
+                    onPress={() => {
+                      setProfileStart('menu');
+                      setProfileOpen(true);
+                    }}
+                  />
+                </MeasuredTarget>
               </View>
             </Reanimated.View>
           </View>
@@ -1521,6 +1625,9 @@ function PrimerkaScreenBody({
                                 const hash = p.person_hash;
                                 // Из списка убираем сразу: перезагрузка не нужна.
                                 setPersons((prev) => prev.filter((x) => x.person_hash !== hash));
+                                // Удаление идёт по сети, а сцена очищается только после
+                                // ответа сервера — до этого в блоке результата ещё фото.
+                                setPhotoBusy('удаляем фото');
                                 try {
                                   await deleteSavedPerson(hash);
                                 } catch (e) {
@@ -1532,6 +1639,8 @@ function PrimerkaScreenBody({
                                   setPersons(await fetchPersons());
                                 } catch {
                                   /* список уже обновлён локально */
+                                } finally {
+                                  setPhotoBusy(null);
                                 }
                                 setPersonPickerOpen(true);
                               })();
@@ -1552,6 +1661,18 @@ function PrimerkaScreenBody({
           </FrostedSurface>
         </View>
       </Modal>
+      {/* Рендерим всегда: когда обучение кончается, оверлей сам доигрывает
+          затухание и снимается с экрана. */}
+      <OnboardingSpotlight
+        step={onboarding.step}
+        rect={onboardingRect}
+        remaining={onboarding.remaining}
+        screen={{ w: width, h: height }}
+        safeTop={insets.top}
+        onNext={onboarding.next}
+        onSkip={onboarding.skip}
+      />
+      <FullscreenLoader visible={photoBusy !== null} label={photoBusy ?? ''} />
       <FullscreenLoader
         visible={enhanceBusy !== null}
         label={`доводим кадр до качества камеры · ${enhanceBusy ?? ''}`}
@@ -1601,6 +1722,11 @@ function PrimerkaScreenBody({
         visible={profileOpen}
         startSection={profileStart}
         onClose={() => setProfileOpen(false)}
+        onReplayOnboarding={() => {
+          // Обучение показывается только вне модалок, поэтому профиль закрываем.
+          onboarding.repeat();
+          setProfileOpen(false);
+        }}
         onSignOut={onSignOut}
         supportUnread={supportUnread}
         account={accountPhone}
@@ -1968,6 +2094,17 @@ function StageFullscreen({
                 contentFit="contain"
               />
             )}
+            {holding && holdUri ? (
+              // Оригинал лежит внутри той же вьюхи, что и текущий кадр, поэтому
+              // наследует обе трансформации — раскрытие и щипок — и сравнение
+              // показывает ровно тот же участок в том же масштабе.
+              <Image
+                source={{ uri: holdUri }}
+                style={[StyleSheet.absoluteFill, { width, height }]}
+                contentFit="contain"
+                pointerEvents="none"
+              />
+            ) : null}
           </Reanimated.View>
         </Animated.View>
         {/* <Text style={[styles.fsHint, { top: topInset + 8 }]} pointerEvents="none">
@@ -1978,14 +2115,6 @@ function StageFullscreen({
           </View>
         </GestureDetector>
         </BlurTargetLayer>
-        {holding && holdUri ? (
-          <Image
-            source={{ uri: holdUri }}
-            style={StyleSheet.absoluteFill}
-            contentFit="contain"
-            pointerEvents="none"
-          />
-        ) : null}
         {notice ? (
           <View
             style={[styles.fsNotice, { bottom: Math.max(98, bottomInset + 88) }]}
